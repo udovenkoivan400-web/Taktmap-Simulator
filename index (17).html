@@ -1,0 +1,2645 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Тактический симулятор тревог и ударов — Украина и регионы РФ</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: rgba(11, 18, 32, 0.94);
+      --border: rgba(148, 163, 184, 0.28);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --warn: #facc15;
+      --danger: #ef4444;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: #070b14; color: #e2e8f0;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      overflow: hidden; touch-action: none;
+    }
+    #mapCanvas {
+      position: fixed; inset: 0; width: 100vw; height: 100vh;
+      display: block; background: #070b14; cursor: grab;
+    }
+    #mapCanvas.dragging { cursor: grabbing; }
+
+    #fatal-error-banner {
+      display: none; position: fixed; top: 56px; left: 50%; transform: translateX(-50%);
+      z-index: 9999; max-width: min(92vw, 720px); padding: 10px 12px;
+      border-radius: 12px; background: rgba(127, 29, 29, 0.96);
+      border: 1px solid rgba(248, 113, 113, 0.75); color: #fef2f2;
+      font-size: 12px; line-height: 1.4; box-shadow: 0 12px 32px rgba(0,0,0,0.55);
+      align-items: center; gap: 10px;
+    }
+    #fatal-error-banner.show { display: flex; }
+
+    .top-bar {
+      position: fixed; top: 10px; left: 10px; right: 10px; z-index: 30;
+      display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+      pointer-events: none;
+    }
+    .top-bar > * { pointer-events: auto; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 10px; border-radius: 10px;
+      background: var(--panel); border: 1px solid var(--border);
+      color: var(--text); font-size: 12px; font-weight: 600;
+    }
+    button {
+      border: 1px solid var(--border); border-radius: 10px;
+      background: rgba(30, 41, 59, 0.92); color: var(--text);
+      padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    button:hover { background: rgba(51, 65, 85, 0.95); }
+    button:active { transform: scale(0.97); }
+    button.active { border-color: var(--accent); background: rgba(14, 165, 233, 0.28); color: #e0f2fe; }
+    button.danger { border-color: rgba(239,68,68,0.65); background: rgba(127,29,29,0.5); color: #fecaca; }
+    button.ok { border-color: rgba(34,197,94,0.65); background: rgba(20,83,45,0.5); color: #bbf7d0; }
+
+    #drawer {
+      position: fixed; top: 58px; left: 10px; width: min(410px, calc(100vw - 20px));
+      max-height: calc(100vh - 76px); overflow-y: auto; z-index: 40;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 12px; display: none; flex-direction: column; gap: 10px;
+      box-shadow: 0 18px 44px rgba(0,0,0,0.65);
+    }
+    #drawer.open { display: flex; }
+    .tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+    .card {
+      border: 1px solid var(--border); border-radius: 11px; padding: 9px 10px;
+      background: rgba(15, 23, 42, 0.86); cursor: pointer; margin-bottom: 6px;
+    }
+    .card.selected { border-color: var(--accent); background: rgba(14, 165, 233, 0.18); }
+    .card-title { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 700; }
+    .card-sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .payload-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+    .payload-btn { padding: 4px 8px; font-size: 11px; border-radius: 8px; }
+    .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; margin: 4px 0; }
+    .action-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .news-box { max-height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
+    .news-item { font-size: 11px; padding: 6px 8px; border-radius: 8px; background: rgba(15,23,42,0.82); border-left: 3px solid var(--accent); }
+    .news-item.warn { border-left-color: var(--warn); }
+    .news-item.hit { border-left-color: var(--danger); }
+
+    #antibug-panel {
+      position: fixed; top: 58px; right: 10px; width: min(370px, calc(100vw - 20px));
+      max-height: calc(100vh - 80px); overflow-y: auto;
+      z-index: 45; display: none; flex-direction: column; gap: 8px;
+      background: var(--panel); border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 14px; padding: 12px; box-shadow: 0 18px 44px rgba(0,0,0,0.65);
+    }
+    #antibug-panel.open { display: flex; }
+    .bug-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 7px 9px; border-radius: 10px; background: rgba(15,23,42,0.88);
+      border: 1px solid var(--border); font-size: 11px;
+    }
+    .bug-badge { font-weight: 700; padding: 2px 6px; border-radius: 6px; display: inline-block; margin-top: 2px; }
+    .bug-ok { background: rgba(34,197,94,0.2); color: #86efac; }
+    .bug-fix { background: rgba(250,204,21,0.2); color: #fde047; }
+    .bug-skip { background: rgba(148,163,184,0.2); color: #cbd5e1; }
+
+    .anchored-popover {
+      position: fixed; right: 12px; bottom: 72px; width: min(320px, calc(100vw - 24px));
+      z-index: 35; display: none; flex-direction: column; gap: 7px;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 11px; box-shadow: 0 16px 38px rgba(0,0,0,0.6);
+    }
+    .anchored-popover.open { display: flex; }
+    .popover-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 700; }
+
+    #exit-placement-btn {
+      position: fixed; right: 14px; bottom: 14px; z-index: 50;
+      width: 46px; height: 46px; border-radius: 999px;
+      display: none; align-items: center; justify-content: center;
+      font-size: 20px; font-weight: 800; padding: 0;
+      background: rgba(127, 29, 29, 0.94); border-color: rgba(248, 113, 113, 0.85); color: #fff;
+      box-shadow: 0 10px 26px rgba(0,0,0,0.55);
+    }
+    #exit-placement-btn.visible { display: inline-flex; }
+
+    #joystick-overlay {
+      position: fixed; left: 12px; bottom: 14px; z-index: 42;
+      display: none; align-items: center; gap: 12px;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 14px; padding: 10px;
+    }
+    #joystick-overlay.open { display: flex; }
+    .joy-pad {
+      position: relative; width: 80px; height: 80px; border-radius: 999px;
+      background: rgba(15, 23, 42, 0.96); border: 1px solid rgba(56, 189, 248, 0.45);
+      touch-action: none;
+    }
+    .joy-knob {
+      position: absolute; left: 50%; top: 50%; width: 28px; height: 28px;
+      margin: -14px 0 0 -14px; border-radius: 999px;
+      background: rgba(56, 189, 248, 0.88); border: 2px solid #e0f2fe;
+      pointer-events: none;
+    }
+    .joy-meta { font-size: 11px; line-height: 1.45; min-width: 118px; }
+
+    #toast {
+      position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%);
+      z-index: 60; padding: 8px 14px; border-radius: 10px;
+      background: rgba(15, 23, 42, 0.96); border: 1px solid var(--accent);
+      color: #e0f2fe; font-size: 12px; font-weight: 600;
+      opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <canvas id="mapCanvas"></canvas>
+
+  <div id="fatal-error-banner">
+    <span id="fatal-error-text"></span>
+    <button id="fatal-error-close" style="padding:3px 8px;">×</button>
+  </div>
+
+  <div class="top-bar">
+    <button id="btn-menu">Меню</button>
+    <button id="btn-antibug">Антибаг <span id="bug-count-pill">0</span></button>
+    <div class="pill" id="hud-timer">Прошло времени: 00:00</div>
+    <div class="pill" id="hud-alerts">Тревог: 0 (0 красн / 0 жёлт)</div>
+    <div class="pill" id="hud-air">В воздухе: 0 · Бортов: 0 · Сбито: 0 · Прилётов: 0</div>
+    <div class="pill" id="hud-clock">Время: 00:00 (полночь)</div>
+    <button id="btn-time-toggle">Пауза</button>
+    <button id="btn-time-speed">×60</button>
+    <button id="btn-time-jump">00:00</button>
+    <div class="pill" id="hud-fps">FPS: --</div>
+    <button id="btn-reset-view">Центр</button>
+  </div>
+
+  <aside id="drawer">
+    <div class="tabs">
+      <button id="tab-carriers" class="active">Носители</button>
+      <button id="tab-targets">Цели</button>
+      <button id="tab-ad">ПВО</button>
+      <button id="tab-ops">Очистка</button>
+      <button id="tab-news">Новости</button>
+    </div>
+    <div id="drawer-body"></div>
+    <div class="section-title">Лента событий</div>
+    <div id="news-box" class="news-box"></div>
+  </aside>
+
+  <aside id="antibug-panel">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+      <strong style="font-size:13px;">Антибаг-контроль</strong>
+      <div style="display:flex;gap:4px;">
+        <button id="btn-run-check">Проверить</button>
+        <button id="btn-antibug-close">×</button>
+      </div>
+    </div>
+    <div id="antibug-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+  </aside>
+
+  <section id="carrier-popover" class="anchored-popover">
+    <div class="popover-head">
+      <span id="cp-title">Носитель</span>
+      <button id="cp-close">×</button>
+    </div>
+    <div id="cp-info" style="font-size:11px;color:var(--muted);"></div>
+    <div class="action-grid">
+      <button id="cp-salvo-1">Пуск ×1</button>
+      <button id="cp-salvo-all">Залп (все)</button>
+      <button id="cp-reload" class="ok">Перезарядка</button>
+      <button id="cp-relocate">Передислокация</button>
+      <button id="cp-rtb" class="danger">RTB / Снять</button>
+    </div>
+  </section>
+
+  <section id="target-popover" class="anchored-popover">
+    <div class="popover-head">
+      <span id="tp-title">Цель</span>
+      <button id="tp-close">×</button>
+    </div>
+    <div id="tp-info" style="font-size:11px;color:var(--muted);"></div>
+    <div class="action-grid">
+      <button id="tp-pilot">Ручное управление</button>
+      <button id="tp-follow">Слежение</button>
+    </div>
+  </section>
+
+  <div id="joystick-overlay">
+    <div id="joy-left" class="joy-pad"><div id="joy-left-knob" class="joy-knob"></div></div>
+    <div id="joy-right" class="joy-pad"><div id="joy-right-knob" class="joy-knob"></div></div>
+    <div class="joy-meta">
+      <div id="joy-title" style="font-weight:700;">Пилотирование</div>
+      <div id="joy-alt">Высота: 0.0 км</div>
+      <div id="joy-desc">Снижение: 0 м/с</div>
+      <button id="joy-exit" class="danger" style="margin-top:6px;padding:4px 8px;">Выйти</button>
+    </div>
+  </div>
+
+  <button id="exit-placement-btn" title="Выйти из режима установки">×</button>
+  <div id="toast"></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const $ = (id) => document.getElementById(id);
+      const canvas = $("mapCanvas");
+      const ctx = canvas && canvas.getContext ? canvas.getContext("2d") : null;
+
+      const banner = $("fatal-error-banner");
+      const bannerText = $("fatal-error-text");
+      let lastErrorsCount = 0;
+      let lastErrorMessage = "";
+
+      function showFatal(msg) {
+        lastErrorMessage = String(msg || "Скриптовая ошибка");
+        if (bannerText) bannerText.textContent = "Ошибка: " + lastErrorMessage;
+        if (banner) banner.classList.add("show");
+      }
+      if ($("fatal-error-close")) {
+        $("fatal-error-close").addEventListener("click", () => banner && banner.classList.remove("show"));
+      }
+      window.addEventListener("error", (ev) => {
+        lastErrorsCount++;
+        showFatal(ev.message || "Скриптовая ошибка");
+      });
+      window.addEventListener("unhandledrejection", (ev) => {
+        lastErrorsCount++;
+        showFatal(String(ev.reason || "Promise rejection"));
+      });
+
+      const KYIV_TARGET = { lat: 50.4501, lon: 30.5234 };
+      const NOVOROSSIYSK_PORT = { lat: 44.7235, lon: 37.7687 };
+      const AIRFIELDS = [
+        { id: "ukrainka", name: "Авиабаза Украинка", lat: 51.76, lon: 128.44, color: "#38bdf8", home: true, munitions: ["Ту-95МС"] },
+        { id: "engels", name: "Авиабаза Энгельс-1", lat: 51.72, lon: 39.24, color: "#60a5fa", home: true, munitions: ["Х-22"] },
+        { id: "engels2", name: "Энгельс-2", lat: 51.63, lon: 39.14, color: "#818cf8", home: true, munitions: ["Х-32"] },
+        { id: "olenya", name: "Авиабаза Оленья", lat: 56.85, lon: 33.48, color: "#a78bfa", home: true, munitions: ["Ту-160"] },
+        { id: "savasleyka", name: "Аэродром Саваслейка", lat: 55.44, lon: 42.31, color: "#93c5fd", home: true, munitions: ["Кинжал"] },
+        { id: "saratov", name: "Аэродром Саратов", lat: 52.22, lon: 39.82, color: "#34d399", home: true },
+        { id: "msk_base", name: "База Московская обл.", lat: 55.58, lon: 37.78, color: "#facc15", home: true }
+      ];
+      const BLACK_SEA_POLY = [
+        [27.4, 46.4], [30.8, 46.5], [32.0, 46.5], [33.6, 46.1], [35.3, 45.4],
+        [36.7, 45.3], [38.2, 45.1], [40.4, 43.8], [36.0, 42.6], [28.2, 42.5]
+      ];
+      const AZOV_SEA_POLY = [
+        [34.9, 46.6], [36.2, 47.0], [37.9, 47.05], [39.1, 46.9], [38.3, 45.6],
+        [36.6, 45.3], [35.2, 45.4]
+      ];
+
+      // --- КАТАЛОГИ ---
+      const CARRIER_MEMORY_RANGES_KM = {
+        tu160: 6500, tu95ms: 5200, tu22m3: 2400, mig31k: 2000,
+        su35: 95, su34: 95, su57: 345, bs_carrier: 2050
+      };
+
+      const CARRIER_CATALOG = [
+        {
+          id: "tu160", name: "Ту-160", kind: "air", color: "#f8fafc", cost: 260,
+          cruiseSpeedKmh: 1145, zoneKm: 6500, hideRangeStat: true, nationwide: false,
+          launchLines: [
+            { name: "Энгельс / Саратов", lat: 51.72, lon: 39.24 },
+            { name: "Оленья (Кольский)", lat: 56.85, lon: 33.48 },
+            { name: "Каспий / Астрахань", lat: 46.35, lon: 48.03 }
+          ],
+          payloads: [
+            { id: "x101_12", label: "12×Х-101", munName: "Х-101", count: 12, speedKmh: 890, threat: "red", silhouette: "cruise", ballistic: false }
+          ]
+        },
+        {
+          id: "tu95ms", name: "Ту-95МС", kind: "air", color: "#dbeafe", cost: 210,
+          cruiseSpeedKmh: 945, zoneKm: 5200, hideRangeStat: true, nationwide: false,
+          launchLines: [
+            { name: "Энгельс / Волгоград", lat: 50.85, lon: 43.20 },
+            { name: "Каспийский рубеж", lat: 45.60, lon: 47.90 },
+            { name: "Мурманск / Оленья", lat: 56.85, lon: 33.48 }
+          ],
+          payloads: [
+            {
+              id: "4x101_4x55", label: "4×Х-101 + 4×Х-55", munName: "Х-101 / Х-55", count: 8,
+              speedKmh: 860, threat: "red", silhouette: "cruise", ballistic: false,
+              composition: [
+                { munName: "Х-101", count: 4, speedKmh: 890, blastMult: 1.0 },
+                { munName: "Х-55", count: 4, speedKmh: 830, blastMult: 0.9 }
+              ]
+            },
+            {
+              id: "4x101_2x555", label: "4×Х-101 + 2×Х-555 ★", munName: "Х-101 / Х-555", count: 6,
+              speedKmh: 920, threat: "red", silhouette: "cruise", ballistic: false,
+              composition: [
+                { munName: "Х-101", count: 4, speedKmh: 890, blastMult: 1.0 },
+                { munName: "Х-555", count: 2, speedKmh: 960, blastMult: 1.75 }
+              ]
+            }
+          ]
+        },
+        {
+          id: "tu22m3", name: "Ту-22М3", kind: "air", color: "#cbd5e1", cost: 175,
+          cruiseSpeedKmh: 1050, zoneKm: 2400, hideRangeStat: true, nationwide: false,
+          launchLines: [
+            { name: "Орловск / Курский рубеж", lat: 52.95, lon: 36.07 },
+            { name: "Район Гомеля", lat: 52.44, lon: 30.99 },
+            { name: "Чёрное море / Краснодарск", lat: 45.04, lon: 38.98 }
+          ],
+          payloads: [
+            { id: "4x22", label: "4×Х-22", munName: "Х-22", count: 4, speedKmh: 4000, threat: "red", silhouette: "cruise", ballistic: true, apogeeKm: 27 },
+            { id: "4x32", label: "4×Х-32", munName: "Х-32", count: 4, speedKmh: 4600, threat: "red", silhouette: "cruise", ballistic: true, apogeeKm: 38 }
+          ]
+        },
+        {
+          id: "mig31k", name: "МиГ-31К", kind: "air", color: "#93c5fd", cost: 140,
+          cruiseSpeedKmh: 2500, zoneKm: 2000, hideRangeStat: true, nationwide: false,
+          payloads: [
+            { id: "kinzhal", label: "1×Кинжал", munName: "Кинжал", count: 1, speedKmh: 12250, threat: "red", silhouette: "ballistic", ballistic: true, apogeeKm: 52 }
+          ]
+        },
+        {
+          id: "bastion", name: "Бастион-П", kind: "ground", color: "#38bdf8", cost: 95,
+          zoneKm: 1000, nationwide: false,
+          payloads: [
+            { id: "onyx_2", label: "2×Оникс", munName: "Оникс", count: 2, speedKmh: 3060, threat: "red", silhouette: "cruise", ballistic: false },
+            { id: "zircon_2", label: "2×Циркон", munName: "Циркон", count: 2, speedKmh: 11000, threat: "red", silhouette: "ballistic", ballistic: true, apogeeKm: 44 }
+          ]
+        },
+        {
+          id: "iskander", name: "Искандер", kind: "ground", color: "#60a5fa", cost: 85,
+          zoneKm: 550, nationwide: false,
+          payloads: [
+            { id: "iskander_m", label: "Искандер-М (550 км)", munName: "Искандер-М", count: 2, speedKmh: 7700, threat: "red", silhouette: "ballistic", ballistic: true, apogeeKm: 58 },
+            { id: "iskander_k", label: "Искандер-К (1500 км)", munName: "Искандер-К", count: 2, speedKmh: 945, threat: "red", silhouette: "cruise", ballistic: false }
+          ]
+        },
+        {
+          id: "s400", name: "С-400", kind: "ground", color: "#818cf8", cost: 110,
+          zoneKm: 400, nationwide: false,
+          payloads: [
+            { id: "40n6_4", label: "4×40Н6", munName: "40Н6", count: 4, speedKmh: 7450, threat: "red", silhouette: "ballistic", ballistic: true, apogeeKm: 48 }
+          ]
+        },
+        {
+          id: "kn23", name: "КН-23", kind: "ground", color: "#f472b6", cost: 105,
+          zoneKm: 1000, nationwide: false,
+          payloads: [
+            { id: "kn23_2", label: "2×КН-23", munName: "КН-23", count: 2, speedKmh: 9645, threat: "red", silhouette: "ballistic", ballistic: true, apogeeKm: 52 }
+          ]
+        },
+        {
+          id: "oreshnik", name: "Орешник", kind: "ground", color: "#f97316", cost: 340,
+          zoneKm: 5500, nationwide: false,
+          payloads: [
+            { id: "oreshnik_1", label: "1×Орешник", munName: "Орешник", count: 1, speedKmh: 15000, threat: "red", silhouette: "oreshnik", ballistic: true, apogeeKm: 155 }
+          ]
+        },
+        {
+          id: "bs_carrier", name: "Ракетоносец ЧМ (Калибр)", kind: "sea", color: "#38bdf8", cost: 290,
+          cruiseSpeedKmh: 62, zoneKm: 2050, hideRangeStat: true, nationwide: false, blackSeaOnly: true, autoDockNovorossiysk: true,
+          payloads: [
+            { id: "kalibr_16", label: "16×Калибр", munName: "Калибр", count: 16, speedKmh: 960, threat: "red", silhouette: "cruise", ballistic: false }
+          ]
+        },
+        {
+          id: "su35", name: "Су-35", kind: "air", color: "#34d399", cost: 75,
+          cruiseSpeedKmh: 1400, zoneKm: 95, hideRangeStat: true, nationwide: false,
+          payloads: [
+            { id: "kab_4", label: "4×КАБ", munName: "КАБ", count: 4, speedKmh: 1100, threat: "red", silhouette: "cruise", ballistic: true, apogeeKm: 11 }
+          ]
+        },
+        {
+          id: "su34", name: "Су-34", kind: "air", color: "#2dd4bf", cost: 70,
+          cruiseSpeedKmh: 1300, zoneKm: 95, hideRangeStat: true, nationwide: false,
+          payloads: [
+            { id: "kab_3", label: "3×КАБ", munName: "КАБ", count: 3, speedKmh: 1050, threat: "red", silhouette: "cruise", ballistic: true, apogeeKm: 10 }
+          ]
+        },
+        {
+          id: "su57", name: "Су-57", kind: "air", color: "#a78bfa", cost: 130,
+          cruiseSpeedKmh: 1650, zoneKm: 345, hideRangeStat: true, nationwide: false,
+          payloads: [
+            { id: "x59_6", label: "6×Х-59", munName: "Х-59", count: 6, speedKmh: 1050, threat: "red", silhouette: "cruise", ballistic: false }
+          ]
+        }
+      ];
+
+      const UAV_CATALOG = [
+        { id: "molniya", name: "Молния", speedKmh: 95, threat: "yellow" },
+        { id: "fpv", name: "FPV-дрон", speedKmh: 120, threat: "yellow" },
+        { id: "lancet", name: "Ланцет", speedKmh: 150, threat: "yellow" },
+        { id: "geran1", name: "Герань-1", speedKmh: 165, threat: "yellow" },
+        { id: "geran2", name: "Герань-2 (Шахед)", speedKmh: 185, threat: "yellow" },
+        { id: "geran3", name: "Герань-3", speedKmh: 260, threat: "yellow" },
+        { id: "geran4", name: "Герань-4", speedKmh: 340, threat: "yellow" },
+        { id: "geran5", name: "Герань-5", speedKmh: 450, threat: "yellow" },
+        { id: "banderol", name: "Бандероль", speedKmh: 580, threat: "red" },
+        { id: "filin", name: "Филин", speedKmh: 720, threat: "red" }
+      ];
+
+      const AD_CATALOG = [
+        { id: "mobile", name: "Мобильная группа", rangeKm: 18, ammo: 48, color: "#4ade80", probs: { uav: 0.58, cruise: 0.08, ballistic: 0.02 } },
+        { id: "gepard", name: "Гепард", rangeKm: 28, ammo: 36, color: "#22c55e", probs: { uav: 0.72, cruise: 0.22, ballistic: 0.04 } },
+        { id: "tor", name: "Тор", rangeKm: 45, ammo: 24, color: "#06b6d4", probs: { uav: 0.80, cruise: 0.45, ballistic: 0.14 } },
+        { id: "buk", name: "Бук", rangeKm: 75, ammo: 18, color: "#38bdf8", probs: { uav: 0.78, cruise: 0.62, ballistic: 0.24 } },
+        { id: "smerch", name: "Смерч", rangeKm: 60, ammo: 16, color: "#60a5fa", probs: { uav: 0.55, cruise: 0.35, ballistic: 0.10 } },
+        { id: "s200", name: "С-200", rangeKm: 180, ammo: 10, color: "#a78bfa", probs: { uav: 0.68, cruise: 0.66, ballistic: 0.28 } },
+        { id: "fp7", name: "FP-7", rangeKm: 150, ammo: 14, color: "#f472b6", probs: { uav: 0.84, cruise: 0.72, ballistic: 0.42 } },
+        { id: "patriot", name: "Patriot", rangeKm: 160, ammo: 16, color: "#38bdf8", probs: { uav: 0.86, cruise: 0.84, ballistic: 0.68 } },
+        { id: "k79_1", name: "9К79-1", rangeKm: 120, ammo: 12, color: "#f59e0b", probs: { uav: 0.78, cruise: 0.66, ballistic: 0.44 } },
+        {
+          id: "f16", name: "F-16", isAircraft: true, rangeKm: 75, ammo: 14, color: "#38bdf8",
+          probs: { uav: 0.95, cruise: 0.85, ballistic: 0.15, oreshnik: 0.05 }
+        }
+      ];
+
+      const BOMBER_AD_PROBS = {
+        patriot: 0.10,
+        s300: 0.10,
+        freya: 0.07,
+        fp7: 0.07,
+        s200: 0.05
+      };
+
+      const REB_CATALOG = [
+        { id: "reb_standard", name: "РЭБ-комплекс", rangeKm: 7.5, ammo: 5, jamProb: 0.55, color: "#a855f7" }
+      ];
+
+      const N = {
+        nw: [22.15, 51.95], vol_n: [24.2, 51.95], riv_n: [26.6, 51.95], zyt_n: [28.9, 51.95], chern_n: [31.3, 52.35], sum_n: [34.4, 52.25],
+        lv_w: [22.75, 50.45], vol_c: [25.2, 50.95], riv_c: [26.5, 50.65], zyt_c: [28.5, 50.35], kyiv_c: [30.52, 50.45], chern_c: [31.9, 50.95], sum_c: [34.3, 50.85], khk_n: [36.4, 50.95],
+        zk_w: [22.15, 48.25], if_c: [24.6, 48.65], tr_c: [25.7, 49.45], khm_c: [26.9, 49.55], vin_c: [28.5, 49.15], chk_c: [31.2, 49.35], plt_c: [33.6, 49.65], khk_c: [36.8, 49.55], luh_n: [39.3, 49.75],
+        chv_s: [25.4, 47.95], od_w: [29.4, 47.55], kir_c: [31.5, 48.45], dnp_c: [34.8, 48.45], don_c: [37.7, 48.25], luh_s: [39.6, 48.15],
+        od_s: [30.2, 45.75], myk_c: [31.9, 47.15], khs_c: [33.8, 46.75], zpp_c: [35.4, 47.45], az_e: [37.9, 47.05],
+        cr_w: [32.5, 45.35], cr_n: [34.1, 46.05], cr_e: [36.6, 45.35], cr_s: [34.2, 44.38]
+      };
+      const poly = (pts) => pts.map((p) => [p[0], p[1]]);
+
+      const REGIONS = [
+        { id: "vol", name: "Волынская", country: "UA", lat: 51.2, lon: 25.2, poly: poly([N.nw, N.vol_n, N.vol_c, N.lv_w, N.zk_w]) },
+        { id: "riv", name: "Ровенская", country: "UA", lat: 50.9, lon: 26.5, poly: poly([N.vol_n, N.riv_n, N.riv_c, N.vol_c]) },
+        { id: "zyt", name: "Житомирская", country: "UA", lat: 50.5, lon: 28.6, poly: poly([N.riv_n, N.zyt_n, N.kyiv_c, N.vin_c, N.khm_c, N.riv_c]) },
+        { id: "kyiv_reg", name: "Киевская", country: "UA", lat: 50.3, lon: 30.5, poly: poly([N.zyt_n, N.chern_n, N.chern_c, N.chk_c, N.vin_c, N.kyiv_c]) },
+        { id: "kyiv", name: "г. Киев", country: "UA", isCity: true, lat: 50.45, lon: 30.52, poly: poly([[30.28,50.62],[30.78,50.62],[30.78,50.28],[30.28,50.28]]) },
+        { id: "chn", name: "Черниговская", country: "UA", lat: 51.5, lon: 32.1, poly: poly([N.chern_n, N.sum_n, N.sum_c, N.chern_c]) },
+        { id: "sum", name: "Сумская", country: "UA", lat: 51.1, lon: 34.1, poly: poly([N.sum_n, [35.5,51.7], N.khk_n, N.sum_c]) },
+        { id: "lvv", name: "Львовская", country: "UA", lat: 49.8, lon: 24.0, poly: poly([N.lv_w, N.vol_c, N.tr_c, N.if_c, N.zk_w]) },
+        { id: "zkp", name: "Закарпатская", country: "UA", lat: 48.5, lon: 23.2, poly: poly([N.zk_w, N.if_c, [23.8,47.9], [22.2,47.95]]) },
+        { id: "ifk", name: "Ив.-Франковская", country: "UA", lat: 48.6, lon: 24.7, poly: poly([N.if_c, N.tr_c, N.chv_s, [23.8,47.9]]) },
+        { id: "trp", name: "Тернопольская", country: "UA", lat: 49.3, lon: 25.7, poly: poly([N.tr_c, N.khm_c, N.chv_s]) },
+        { id: "chv", name: "Черновицкая", country: "UA", lat: 48.2, lon: 26.0, poly: poly([N.chv_s, N.tr_c, [27.3,48.3], [26.2,47.8]]) },
+        { id: "khm", name: "Хмельницкая", country: "UA", lat: 49.6, lon: 26.9, poly: poly([N.riv_c, N.khm_c, N.vin_c, N.tr_c]) },
+        { id: "vin", name: "Винницкая", country: "UA", lat: 48.9, lon: 28.6, poly: poly([N.khm_c, N.vin_c, N.chk_c, N.kir_c, N.od_w]) },
+        { id: "chk", name: "Черкасская", country: "UA", lat: 49.2, lon: 31.3, poly: poly([N.vin_c, N.chk_c, N.plt_c, N.kir_c]) },
+        { id: "plt", name: "Полтавская", country: "UA", lat: 49.8, lon: 33.8, poly: poly([N.sum_c, N.khk_n, N.khk_c, N.dnp_c, N.plt_c, N.chk_c]) },
+        { id: "khk", name: "Харьковская", country: "UA", lat: 49.9, lon: 36.4, poly: poly([N.khk_n, [37.9,50.5], N.don_c, N.dnp_c, N.khk_c]) },
+        { id: "kir", name: "Кировоградская", country: "UA", lat: 48.6, lon: 31.8, poly: poly([N.kir_c, N.chk_c, N.plt_c, N.dnp_c, N.myk_c, N.od_w]) },
+        { id: "ods", name: "Одесская", country: "UA", lat: 46.7, lon: 30.2, poly: poly([N.od_w, N.kir_c, N.myk_c, N.od_s, [28.3,45.5]]) },
+        { id: "myk", name: "Николаевская", country: "UA", lat: 47.4, lon: 32.0, poly: poly([N.kir_c, N.dnp_c, N.khs_c, N.od_s, N.myk_c]) },
+        { id: "khs", name: "Херсонская", country: "UA", lat: 46.6, lon: 33.6, poly: poly([N.myk_c, N.dnp_c, N.zpp_c, N.cr_n, N.cr_w, N.od_s]) },
+        { id: "dnp", name: "Днепропетровская", country: "UA", lat: 48.5, lon: 34.9, poly: poly([N.plt_c, N.khk_c, N.don_c, N.zpp_c, N.khs_c, N.myk_c]) },
+        { id: "zpp", name: "Запорожская", country: "UA", lat: 47.3, lon: 35.6, poly: poly([N.dnp_c, N.don_c, N.az_e, N.cr_n, N.khs_c]) },
+        { id: "don", name: "Донецкая", country: "UA", lat: 48.1, lon: 37.6, poly: poly([N.khk_c, [38.9,49.0], N.luh_s, N.az_e, N.zpp_c, N.dnp_c]) },
+        { id: "luh", name: "Луганская", country: "UA", lat: 49.0, lon: 39.2, poly: poly([[37.9,50.5], N.luh_n, N.luh_s, [38.9,49.0]]) },
+        { id: "crm", name: "Крым", country: "UA", lat: 45.2, lon: 34.4, poly: poly([N.cr_w, N.cr_n, N.cr_e, [36.5,44.8], N.cr_s, [33.1,44.6]]) },
+        { id: "ru_bry", name: "Брянская обл.", country: "RU", lat: 53.0, lon: 33.6, poly: poly([[31.6,53.9], [33.4,54.1], [35.4,53.7], [35.9,53.8], [36.1,52.8], [36.1,51.8], [34.4,52.25], [32.7,52.35], [31.3,52.35], [31.5,53.2]]) },
+        { id: "ru_orl", name: "Орловская обл.", country: "RU", lat: 52.9, lon: 36.1, poly: poly([[35.4,53.7], [37.2,53.9], [37.9,53.6], [37.6,52.5], [36.1,51.8], [36.1,52.8]]) },
+        { id: "ru_kursk", name: "Курская обл.", country: "RU", lat: 51.7, lon: 36.1, poly: poly([[34.4,52.25], [36.1,51.8], [37.6,52.5], [38.4,51.9], [38.1,51.0], [37.1,50.5], [35.5,51.7], [34.8,51.95]]) },
+        { id: "ru_belg", name: "Белгородская обл.", country: "RU", lat: 50.8, lon: 37.3, poly: poly([[35.5,51.7], [37.1,50.5], [38.1,51.0], [39.3,50.8], [39.3,50.3], [37.9,50.5], [36.4,50.95]]) },
+        { id: "ru_vor", name: "Воронежская обл.", country: "RU", lat: 51.3, lon: 39.9, poly: poly([[38.1,51.0], [38.4,51.9], [40.8,52.4], [41.9,51.7], [42.2,50.0], [40.4,49.8], [39.3,49.75], [39.3,50.3], [39.3,50.8]]) },
+        { id: "ru_kal", name: "Калужская обл.", country: "RU", lat: 54.6, lon: 35.8, poly: poly([[33.4,54.1], [34.6,54.9], [35.2,55.2], [36.6,55.3], [37.3,55.2], [37.4,54.4], [37.2,53.9], [35.4,53.7]]) },
+        { id: "ru_msk", name: "Московская обл.", country: "RU", lat: 55.6, lon: 37.8, poly: poly([[35.2,55.2], [36.5,56.3], [38.4,56.5], [40.2,55.9], [40.1,55.0], [39.8,54.5], [37.4,54.4], [37.3,55.2]]) },
+        { id: "ru_kras", name: "Краснодарский край", country: "RU", lat: 45.4, lon: 39.1, poly: poly([[36.9,45.4], [37.9,47.05], [39.8,46.8], [41.5,46.4], [41.2,45.1], [40.8,44.4], [39.8,43.8], [38.5,44.2], [37.3,44.7]]) }
+      ];
+
+      const state = {
+        elapsedSec: 0,
+        dayTimeSec: 0,
+        timeSpeed: 60,
+        timePaused: false,
+        view: { centerLat: 49.6, centerLon: 32.0, zoom: 0.9 },
+        viewVel: { lat: 0, lon: 0 },
+        activeTab: "carriers",
+        selectedCarrierId: CARRIER_CATALOG[0].id,
+        selectedPayloadId: CARRIER_CATALOG[0].payloads[0].id,
+        selectedUavId: UAV_CATALOG[0].id,
+        uavFormationMode: "group",
+        uavGroupSize: 3,
+        selectedAdId: AD_CATALOG[0].id,
+        placementMode: null,
+        relocateUnitId: null,
+        relocateAdId: null,
+        selectedAdBatteryId: null,
+        units: [],
+        adBatteries: [],
+        interceptors: [],
+        projectiles: [],
+        explosions: [],
+        launchEffects: [],
+        smokeParticles: [],
+        alerts: {},
+        allClearFlash: {},
+        news: [],
+        interceptedCount: 0,
+        hitsCount: 0,
+        carrierPopoverId: null,
+        targetPopoverId: null,
+        followTargetId: null,
+        pilotedId: null,
+        bugDecisions: {},
+        pendingS300Point: null,
+        pendingS300CarrierId: null,
+        rebBatteries: [],
+        rebWaves: [],
+        adRetreats: [],
+        selectedRebId: REB_CATALOG[0].id,
+        pendingSalvoWaves: []
+      };
+
+      let viewW = Math.max(window.innerWidth || 1280, 320);
+      let viewH = Math.max(window.innerHeight || 720, 240);
+      let dprScale = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+      let currentFps = 60;
+      let lastMapRenderError = "";
+      let consecutiveRenderErrors = 0;
+
+      function showToast(msg) {
+        const t = $("toast");
+        if (!t) return;
+        t.textContent = msg;
+        t.classList.add("show");
+        clearTimeout(showToast._timer);
+        showToast._timer = setTimeout(() => t.classList.remove("show"), 1900);
+      }
+
+      function formatDayClock(sec) {
+        const day = 86400;
+        const s = ((Math.floor(sec) % day) + day) % day;
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const pad = (v) => String(v).padStart(2, "0");
+        const period = h === 0 ? "полночь" : (h < 6 ? "ночь" : (h < 12 ? "утро" : (h === 12 ? "полдень" : (h < 18 ? "день" : (h < 23 ? "вечер" : "ночь")))));
+        return `${pad(h)}:${pad(m)} (${period})`;
+      }
+      function getDayPhase(sec) {
+        const day = 86400;
+        const s = ((sec % day) + day) % day;
+        const h = s / 3600;
+        if (h < 5 || h >= 22) return "night";
+        if (h < 7) return "dawn";
+        if (h < 19) return "day";
+        return "dusk";
+      }
+
+      function formatElapsed(sec) {
+        const total = Math.max(0, Math.floor(sec));
+        const h = Math.floor(total / 3600);
+        const m = Math.floor((total % 3600) / 60);
+        const s = total % 60;
+        const pad = (v) => String(v).padStart(2, "0");
+        return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+      }
+
+      function distKm(lat1, lon1, lat2, lon2) {
+        const R = 6371;
+        const dLat = (lat2 - lat1) * Math.PI / 180;
+        const dLon = (lon2 - lon1) * Math.PI / 180;
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+        return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function pointInPolygon(lon, lat, pts) {
+        let inside = false;
+        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          const xi = pts[i][0], yi = pts[i][1];
+          const xj = pts[j][0], yj = pts[j][1];
+          const intersect = ((yi > lat) !== (yj > lat)) && (lon < (xj - xi) * (lat - yi) / ((yj - yi) || 1e-9) + xi);
+          if (intersect) inside = !inside;
+        }
+        return inside;
+      }
+
+      function nearestRegion(lat, lon) {
+        let best = REGIONS[0], bestD = Infinity;
+        for (const r of REGIONS) {
+          const d = distKm(lat, lon, r.lat, r.lon);
+          if (d < bestD) { bestD = d; best = r; }
+        }
+        return best;
+      }
+
+      function geoToWorld(lon, lat) {
+        const safeZoom = (Number.isFinite(state.view.zoom) && state.view.zoom > 0.05) ? state.view.zoom : 0.85;
+        const safeLat = Number.isFinite(state.view.centerLat) ? state.view.centerLat : 49.6;
+        const safeLon = Number.isFinite(state.view.centerLon) ? state.view.centerLon : 32.0;
+        const scale = Math.max(18, 54 * safeZoom);
+        return {
+          x: viewW * 0.5 + (lon - safeLon) * scale * 1.25,
+          y: viewH * 0.5 - (lat - safeLat) * scale
+        };
+      }
+
+      function worldToGeo(x, y) {
+        const safeZoom = (Number.isFinite(state.view.zoom) && state.view.zoom > 0.05) ? state.view.zoom : 0.85;
+        const safeLat = Number.isFinite(state.view.centerLat) ? state.view.centerLat : 49.6;
+        const safeLon = Number.isFinite(state.view.centerLon) ? state.view.centerLon : 32.0;
+        const scale = Math.max(18, 54 * safeZoom);
+        return {
+          lon: safeLon + (x - viewW * 0.5) / (scale * 1.25),
+          lat: safeLat - (y - viewH * 0.5) / scale
+        };
+      }
+
+      function ensureValidCamera() {
+        const v = state.view;
+        if (!v || !Number.isFinite(v.zoom) || v.zoom <= 0.05 || !Number.isFinite(v.centerLat) || !Number.isFinite(v.centerLon)) {
+          autoFitView();
+        }
+        if (!Number.isFinite(state.viewVel.lat)) state.viewVel.lat = 0;
+        if (!Number.isFinite(state.viewVel.lon)) state.viewVel.lon = 0;
+      }
+
+      function autoFitView() {
+        const minZoom = Math.max(0.45, Math.min(1.25, Math.min(viewW / 1280, viewH / 760) * 1.05));
+        state.view = {
+          centerLat: 49.6,
+          centerLon: 32.0,
+          zoom: Number.isFinite(minZoom) && minZoom > 0.05 ? minZoom : 0.85
+        };
+        state.viewVel = { lat: 0, lon: 0 };
+      }
+
+      function pushNews(text, kind) {
+        state.news.unshift({
+          text,
+          kind: kind || "info",
+          time: new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+        });
+        if (state.news.length > 50) state.news.pop();
+        renderNews();
+      }
+
+      function renderNews() {
+        const targets = [$("news-box"), $("targets-news-box"), $("tab-news-box")];
+        for (const el of targets) {
+          if (!el) continue;
+          el.innerHTML = "";
+          for (const item of state.news.slice(0, 18)) {
+            const div = document.createElement("div");
+            div.className = "news-item " + (item.kind || "");
+            div.textContent = `[${item.time}] ${item.text}`;
+            el.appendChild(div);
+          }
+        }
+      }
+
+      function canReachTarget(unit, targetLat, targetLon) {
+        if (!unit) return false;
+        if (unit.nationwide || unit.overrideZoneLock) return true;
+        const maxKm = Number.isFinite(unit.zoneKm) ? unit.zoneKm : 300;
+        return distKm(unit.lat, unit.lon, targetLat, targetLon) <= maxKm;
+      }
+
+      function getAdMoveSpeedKmh(catalogId) {
+        switch (catalogId) {
+          case "f16": return 920;
+          case "mobile": return 220;
+          case "gepard": return 190;
+          case "tor": return 165;
+          case "buk": return 145;
+          case "smerch": return 130;
+          case "k79_1": return 120;
+          case "patriot": return 95;
+          case "fp7": return 90;
+          case "s200": return 75;
+          default: return 130;
+        }
+      }
+
+      function getAdDeployTimeSec(catalogId) {
+        switch (catalogId) {
+          case "f16": return 0.6;
+          case "mobile": return 1.2;
+          case "gepard": return 1.6;
+          case "tor": return 2.0;
+          case "buk": return 2.6;
+          case "smerch": return 2.8;
+          case "k79_1": return 3.0;
+          case "patriot": return 4.2;
+          case "fp7": return 4.5;
+          case "s200": return 5.5;
+          default: return 2.5;
+        }
+      }
+
+      function getPayloadComposition(payload, totalCount) {
+        if (Array.isArray(payload.composition) && payload.composition.length > 0) {
+          const items = [];
+          for (const part of payload.composition) {
+            const n = Math.min(part.count, Math.max(0, totalCount - items.length));
+            for (let i = 0; i < n; i++) {
+              items.push({
+                munName: part.munName,
+                speedKmh: part.speedKmh || payload.speedKmh,
+                blastMult: part.blastMult || 1.0
+              });
+            }
+          }
+          if (items.length > 0) return items;
+        }
+        const items = [];
+        for (let i = 0; i < totalCount; i++) {
+          const munName = Array.isArray(payload.mix) ? payload.mix[i % payload.mix.length] : payload.munName;
+          items.push({
+            munName,
+            speedKmh: munName === "Х-555" ? 960 : payload.speedKmh,
+            blastMult: munName === "Х-555" ? 1.75 : 1.0
+          });
+        }
+        return items;
+      }
+
+      function recomputeAlerts() {
+        const next = {};
+        const setAlert = (id, lvl) => {
+          if (lvl === "red" || !next[id]) next[id] = lvl;
+        };
+
+        const getCarrierAlertRadiusKm = (u) => {
+          if (u.catalogId === "iskander") {
+            return u.payloadId === "iskander_k" ? 1500 : 550;
+          }
+          if (u.catalogId === "mig31k") return 2000;
+          if (u.catalogId === "su35" || u.catalogId === "su34") return 95;
+          if (u.catalogId === "su57") return 345;
+          if (u.catalogId === "kn23") return 1000;
+          if (u.catalogId === "bastion") return 1000;
+          if (u.catalogId === "tu22m3") return 600;
+          if (u.catalogId === "bs_carrier") return 2050;
+          if (u.catalogId === "tu160" || u.catalogId === "tu95ms") return 5500;
+          if (u.catalogId === "oreshnik") return 5500;
+          if (u.nationwide) return 5500;
+          return u.zoneKm || 300;
+        };
+        const getProjAlertRadiusKm = (p) => {
+          if (p.name === "Кинжал") return 2000;
+          if (p.name === "КАБ") return 95;
+          if (p.name === "Х-59") return 345;
+          if (p.name === "Х-23" || p.name === "КН-23") return 1000;
+          if (p.name === "Оникс" || p.name === "Циркон") return 1000;
+          if (p.name === "Х-22" || p.name === "Х-32") return 600;
+          if (p.name === "Калибр") return 2050;
+          if (p.name === "Х-101" || p.name === "Х-55" || p.name === "Х-555") return 5500;
+          if (p.name === "Орешник") return 5500;
+          if (p.name === "Искандер-К" || p.name === "Искандер К") return 1500;
+          if (p.name === "Искандер-М" || p.name === "Искандер М") return 550;
+          return p.threat === "red" ? 300 : 165;
+        };
+
+        for (const u of state.units) {
+          const radKm = getCarrierAlertRadiusKm(u);
+          if (u.kind !== "air" && !["iskander", "kn23", "oreshnik", "bastion", "bs_carrier"].includes(u.catalogId)) continue;
+          for (const r of REGIONS) {
+            if (r.country !== "UA") continue;
+            if (distKm(u.lat, u.lon, r.lat, r.lon) <= radKm) setAlert(r.id, "red");
+          }
+        }
+        const pointToSegmentDistKm = (px, py, ax, ay, bx, by) => {
+          const dx = bx - ax, dy = by - ay;
+          const len2 = dx * dx + dy * dy;
+          const t = len2 > 1e-9 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+          return distKm(py, px, ay + t * dy, ax + t * dx);
+        };
+        const isShahedLike = (p) => p.silhouette === "uav" && /Герань|Шахед|Молния|Ланцет|FPV/i.test(p.name);
+        for (const p of state.projectiles) {
+          const isFilin = p.name === "Филин";
+          const inUaAirspace = p.lon >= 22.1 && p.lon <= 40.2 && p.lat >= 44.3 && p.lat <= 52.5;
+          const inAdRange = state.adBatteries.some((ad) => !ad.firingLocked && distKm(ad.lat, ad.lon, p.lat, p.lon) <= ad.rangeKm);
+          if (isFilin && !inUaAirspace) continue;
+
+          if (isShahedLike(p)) {
+            const lvl = p.threat === "red" ? "red" : "yellow";
+            const dx = p.targetLon - p.lon, dy = p.targetLat - p.lat;
+            const len = Math.hypot(dx, dy) || 1;
+            const ux = dx / len, uy = dy / len;
+            for (const r of REGIONS) {
+              if (r.country !== "UA") continue;
+              const rx = r.lon - p.lon, ry = r.lat - p.lat;
+              const proj = rx * ux + ry * uy;
+              if (proj < -0.15) continue;
+              const perpDistKm = pointToSegmentDistKm(r.lon, r.lat, p.lon, p.lat, p.targetLon, p.targetLat);
+              const dEdgeKm = Math.max(0, distKm(p.lat, p.lon, r.lat, r.lon) - 45);
+              if (dEdgeKm <= 10 || (perpDistKm <= 55 && proj <= 1.8)) {
+                setAlert(r.id, lvl);
+              }
+            }
+            continue;
+          }
+
+          const lvl = p.threat === "red" ? "red" : "yellow";
+          const radKm = getProjAlertRadiusKm(p);
+          for (const r of REGIONS) {
+            if (r.country !== "UA") continue;
+            if (r.id === "kyiv" && isFilin) {
+              const nearKyiv = distKm(p.lat, p.lon, r.lat, r.lon) <= 170;
+              if (!(nearKyiv && inAdRange)) continue;
+            }
+            const dPos = distKm(p.lat, p.lon, r.lat, r.lon);
+            const dCorridor = pointToSegmentDistKm(r.lon, r.lat, p.lon, p.lat, p.targetLon, p.targetLat);
+            if (dPos <= radKm || dCorridor <= (isFilin ? 85 : 120)) {
+              setAlert(r.id, lvl);
+            }
+          }
+        }
+        const prev = state.alerts || {};
+        const flash = state.allClearFlash || {};
+        for (const r of REGIONS) {
+          if (r.country !== "UA") continue;
+          if (prev[r.id] && !next[r.id]) {
+            flash[r.id] = 2.0;
+          } else if (next[r.id]) {
+            delete flash[r.id];
+          }
+        }
+        state.allClearFlash = flash;
+        state.alerts = next;
+      }
+
+      function runAntiBugCheck() {
+        const checks = [
+          { id: "canvas_size", label: "Холст > 0×0 и DPR в норме", ok: viewW >= 320 && viewH >= 240 && dprScale >= 1 && dprScale <= 2 },
+          { id: "regions_mesh", label: "24 области + Киев + Крым + РФ", ok: REGIONS.length >= 30 && REGIONS.every((r) => Array.isArray(r.poly) && r.poly.length >= 3) },
+          { id: "tu95_payloads", label: "Ту-95МС: 2 варианта (вкл. Х-555 ★)", ok: CARRIER_CATALOG.find((c) => c.id === "tu95ms")?.payloads?.length === 2 },
+          { id: "f16_orbit", label: "F-16: орбита 75 км, БК 14, погоня", ok: AD_CATALOG.some((a) => a.id === "f16" && a.rangeKm === 75 && a.ammo === 14) },
+          { id: "runtime_errors", label: lastErrorMessage ? `Ошибки: ${lastErrorMessage}` : "Нет runtime-ошибок", ok: lastErrorsCount === 0 },
+          { id: "map_render_health", label: lastMapRenderError ? `Карта: ${lastMapRenderError}` : "Карта и полигоны активны", ok: !lastMapRenderError && canvas && canvas.width > 0 && canvas.height > 0 }
+        ];
+
+        const issues = checks.filter((c) => !c.ok);
+        if ($("bug-count-pill")) $("bug-count-pill").textContent = String(issues.length);
+
+        const list = $("antibug-list");
+        if (!list) return;
+        list.innerHTML = "";
+        for (const c of checks) {
+          const decision = state.bugDecisions[c.id] || (c.ok ? "ok" : "fix");
+          const row = document.createElement("div");
+          row.className = "bug-row";
+          row.innerHTML = `
+            <div>
+              <div style="font-weight:700;">${c.label}</div>
+              <span class="bug-badge ${c.ok ? "bug-ok" : (decision === "skip" ? "bug-skip" : "bug-fix")}">
+                ${c.ok ? "OK" : (decision === "skip" ? "ХРЕНЬ (пропуск)" : "БАГ → ФИКСИТЬ")}
+              </span>
+            </div>
+            <div style="display:flex;gap:4px;">
+              <button data-act="fix" data-id="${c.id}" class="${decision === "fix" && !c.ok ? "active" : ""}">Фиксить</button>
+              <button data-act="skip" data-id="${c.id}" class="${decision === "skip" ? "active" : ""}">Хрень</button>
+            </div>
+          `;
+          list.appendChild(row);
+        }
+        list.querySelectorAll("button[data-act]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.bugDecisions[btn.dataset.id] = btn.dataset.act;
+            if (btn.dataset.act === "fix") {
+              if (btn.dataset.id === "canvas_size" || btn.dataset.id === "map_render_health") {
+                resizeCanvas(); autoFitView();
+              }
+              if (btn.dataset.id === "runtime_errors") {
+                lastErrorsCount = 0; lastErrorMessage = ""; if (banner) banner.classList.remove("show");
+              }
+              showToast("Авто-фикс применён");
+            }
+            runAntiBugCheck();
+          });
+        });
+      }
+
+      function setPlacementMode(mode) {
+        state.placementMode = mode;
+        if ($("exit-placement-btn")) $("exit-placement-btn").classList.toggle("visible", !!mode);
+        if (!mode) {
+          state.relocateUnitId = null;
+          state.relocateAdId = null;
+          state.pendingS300CarrierId = null;
+        }
+      }
+      function exitPlacement(msg) {
+        setPlacementMode(null);
+        if (msg) showToast(msg);
+        renderDrawer();
+      }
+      if ($("exit-placement-btn")) {
+        $("exit-placement-btn").addEventListener("click", () => exitPlacement("Установка остановлена"));
+      }
+
+      function renderDrawer() {
+        const body = $("drawer-body");
+        if (!body) return;
+        body.innerHTML = "";
+        if (state.activeTab === "carriers") {
+          for (const c of CARRIER_CATALOG) {
+            const sel = state.selectedCarrierId === c.id && state.placementMode === "carrier";
+            const card = document.createElement("div");
+            card.className = "card" + (sel ? " selected" : "");
+            card.innerHTML = `
+              <div class="card-title"><span>${c.name}</span><span>${c.cruiseSpeedKmh ? c.cruiseSpeedKmh + " км/ч" : (c.nationwide ? "Вся страна" : "")}</span></div>
+              <div class="card-sub">${c.kind === "air" ? "Авиация" : c.kind === "sea" ? "Чёрное море · Калибр" : "Наземный TEL"} · $${c.cost}M</div>
+              <div class="payload-row"></div>
+            `;
+            const pRow = card.querySelector(".payload-row");
+            for (const p of c.payloads) {
+              const b = document.createElement("button");
+              b.className = "payload-btn" + (state.selectedCarrierId === c.id && state.selectedPayloadId === p.id ? " active" : "");
+              b.textContent = p.label;
+              b.addEventListener("click", (e) => {
+                e.stopPropagation();
+                state.selectedCarrierId = c.id;
+                state.selectedPayloadId = p.id;
+                setPlacementMode("carrier");
+                showToast(`${c.name} (${p.label}) — тапните по карте`);
+                renderDrawer();
+              });
+              pRow.appendChild(b);
+            }
+            card.addEventListener("click", () => {
+              state.selectedCarrierId = c.id;
+              state.selectedPayloadId = c.payloads[0].id;
+              setPlacementMode("carrier");
+              showToast(`Установка ${c.name} — тапните по карте`);
+              renderDrawer();
+            });
+            body.appendChild(card);
+          }
+        } else if (state.activeTab === "targets") {
+          const ctrl = document.createElement("div");
+          ctrl.className = "card";
+          ctrl.style.cursor = "default";
+          ctrl.innerHTML = `
+            <div class="card-title"><span>Строй и автоприцел</span><span>→ Киев</span></div>
+            <div class="payload-row">
+              <button id="fmt-single" class="payload-btn ${state.uavFormationMode === "single" ? "active" : ""}">Один курс</button>
+              <button id="fmt-group" class="payload-btn ${state.uavFormationMode === "group" ? "active" : ""}">Группа</button>
+              <button id="fmt-size" class="payload-btn">В группе: ${state.uavGroupSize}</button>
+            </div>
+          `;
+          body.appendChild(ctrl);
+          ctrl.querySelector("#fmt-single").addEventListener("click", () => { state.uavFormationMode = "single"; renderDrawer(); });
+          ctrl.querySelector("#fmt-group").addEventListener("click", () => { state.uavFormationMode = "group"; renderDrawer(); });
+          ctrl.querySelector("#fmt-size").addEventListener("click", () => {
+            state.uavGroupSize = state.uavGroupSize >= 10 ? 1 : state.uavGroupSize + 1;
+            renderDrawer();
+          });
+
+          for (const u of UAV_CATALOG) {
+            const sel = state.selectedUavId === u.id && state.placementMode === "uav";
+            const card = document.createElement("div");
+            card.className = "card" + (sel ? " selected" : "");
+            card.innerHTML = `
+              <div class="card-title"><span>${u.name}</span><span>${u.speedKmh} км/ч</span></div>
+              <div class="card-sub">Тревога: ${u.threat === "red" ? "КРАСНАЯ" : "ЖЁЛТАЯ"} · Автоприцел: Киев</div>
+            `;
+            card.addEventListener("click", () => {
+              state.selectedUavId = u.id;
+              setPlacementMode("uav");
+              showToast(`Пуск ${u.name} на Киев — тапните по карте`);
+              renderDrawer();
+            });
+            body.appendChild(card);
+          }
+
+          const newsTitle = document.createElement("div");
+          newsTitle.className = "section-title";
+          newsTitle.textContent = "Новости (вкладка Цели)";
+          body.appendChild(newsTitle);
+          const tabNews = document.createElement("div");
+          tabNews.id = "targets-news-box";
+          tabNews.className = "news-box";
+          body.appendChild(tabNews);
+          renderNews();
+        } else if (state.activeTab === "ad") {
+          for (const a of AD_CATALOG) {
+            const sel = state.selectedAdId === a.id && state.placementMode === "ad";
+            const card = document.createElement("div");
+            card.className = "card" + (sel ? " selected" : "");
+            card.innerHTML = a.isAircraft
+              ? `<div class="card-title"><span>✈ ${a.name}</span><span>${a.rangeKm} км круг</span></div>
+                 <div class="card-sub">БК: ${a.ammo} · БПЛА 95% · КР 85% · Балл 15% · Орешник 5%</div>`
+              : `<div class="card-title"><span>${a.name}</span><span>${a.rangeKm} км</span></div>
+                 <div class="card-sub">БК: ${a.ammo} · БПЛА ${Math.round(a.probs.uav * 100)}% · Балл ${Math.round(a.probs.ballistic * 100)}% · Разв. ${getAdDeployTimeSec(a.id).toFixed(1)}с</div>`;
+            card.addEventListener("click", () => {
+              state.selectedAdId = a.id;
+              setPlacementMode("ad");
+              showToast(a.isAircraft ? `F-16 (орбита 75 км) — тапните по карте` : `ПВО «${a.name}» — тапните по карте`);
+              renderDrawer();
+            });
+            body.appendChild(card);
+          }
+          const rebTitle = document.createElement("div");
+          rebTitle.className = "section-title";
+          rebTitle.textContent = "РЭБ (радиоэлектронная борьба)";
+          body.appendChild(rebTitle);
+          for (const rb of REB_CATALOG) {
+            const sel = state.selectedRebId === rb.id && state.placementMode === "reb";
+            const card = document.createElement("div");
+            card.className = "card" + (sel ? " selected" : "");
+            card.innerHTML = `
+              <div class="card-title"><span>${rb.name}</span><span>${rb.rangeKm} км</span></div>
+              <div class="card-sub">БК: ${rb.ammo} · Шанс сбить с курса: ${Math.round(rb.jamProb * 100)}% · Падение 5 км</div>
+            `;
+            card.addEventListener("click", () => {
+              state.selectedRebId = rb.id;
+              setPlacementMode("reb");
+              showToast(`РЭБ «${rb.name}» — тапните по карте`);
+              renderDrawer();
+            });
+            body.appendChild(card);
+          }
+        } else if (state.activeTab === "ops") {
+          const grid = document.createElement("div");
+          grid.className = "action-grid";
+          const addBtn = (label, cls, fn) => {
+            const b = document.createElement("button");
+            b.textContent = label;
+            if (cls) b.className = cls;
+            b.addEventListener("click", fn);
+            grid.appendChild(b);
+          };
+          addBtn("Очистить тревоги", "", () => { state.alerts = {}; state.allClearFlash = {}; updateHud(); showToast("Тревоги очищены"); });
+          addBtn("Очистить цели", "", () => {
+            state.units = []; state.projectiles = []; state.pendingSalvoWaves = []; state.interceptors = []; state.rebWaves = []; state.adRetreats = []; state.alerts = {}; state.allClearFlash = {};
+            state.carrierPopoverId = null; state.targetPopoverId = null; state.pilotedId = null;
+            state.pendingS300Point = null; state.pendingS300CarrierId = null;
+            if ($("joystick-overlay")) $("joystick-overlay").classList.remove("open");
+            syncPopovers(); updateHud(); showToast("Цели и тревоги очищены");
+          });
+          addBtn("Очистить всё", "danger", () => {
+            state.elapsedSec = 0; state.units = []; state.pendingSalvoWaves = []; state.adBatteries = []; state.rebBatteries = []; state.rebWaves = []; state.adRetreats = []; state.interceptors = [];
+            state.projectiles = []; state.explosions = []; state.launchEffects = []; state.smokeParticles = [];
+            state.alerts = {}; state.allClearFlash = {}; state.news = [];
+            state.interceptedCount = 0; state.hitsCount = 0;
+            state.carrierPopoverId = null; state.targetPopoverId = null; state.selectedAdBatteryId = null;
+            state.followTargetId = null; state.pilotedId = null;
+            state.pendingS300Point = null; state.pendingS300CarrierId = null;
+            if ($("joystick-overlay")) $("joystick-overlay").classList.remove("open");
+            exitPlacement("Карта полностью очищена");
+            syncPopovers(); renderNews(); updateHud();
+          });
+          addBtn("Сброс камеры", "ok", () => { autoFitView(); showToast("Камера по центру"); });
+          body.appendChild(grid);
+        } else if (state.activeTab === "news") {
+          const summary = document.createElement("div");
+          summary.className = "card";
+          summary.style.cursor = "default";
+          summary.innerHTML = `<div class="card-title"><span>Сводка прилётов и перехватов</span><span>Сбито: ${state.interceptedCount} · Прилётов: ${state.hitsCount}</span></div>`;
+          body.appendChild(summary);
+
+          const tabNews = document.createElement("div");
+          tabNews.id = "tab-news-box";
+          tabNews.className = "news-box";
+          tabNews.style.maxHeight = "260px";
+          body.appendChild(tabNews);
+          renderNews();
+        }
+      }
+
+      function ensureAdControlsInPopover() {
+        const cp = $("carrier-popover");
+        if (!cp || $("ad-tactical-controls")) return;
+        const wrap = document.createElement("div");
+        wrap.id = "ad-tactical-controls";
+        wrap.style.display = "none";
+        wrap.style.flexDirection = "column";
+        wrap.style.gap = "6px";
+        wrap.innerHTML = `
+          <div style="font-size:11px;color:var(--muted);" id="ad-status-line"></div>
+          <div class="action-grid">
+            <button id="ad-btn-move">Передислокация</button>
+            <button id="ad-btn-mode">Режим: AUTO</button>
+            <button id="ad-btn-preset">Задать цель (Preset)</button>
+            <button id="ad-btn-clear-preset">Снять цель</button>
+          </div>
+        `;
+        cp.appendChild(wrap);
+
+        $("ad-btn-move").addEventListener("click", () => {
+          const ad = state.adBatteries.find((a) => a.id === state.selectedAdBatteryId);
+          if (!ad) return;
+          state.relocateAdId = ad.id;
+          state.relocateUnitId = null;
+          setPlacementMode("relocate-ad");
+          showToast(ad.isAircraft ? `Выберите новую точку орбиты 75 км для F-16` : `Выберите новую позицию для ПВО «${ad.name}»`);
+        });
+        $("ad-btn-mode").addEventListener("click", () => {
+          const ad = state.adBatteries.find((a) => a.id === state.selectedAdBatteryId);
+          if (!ad) return;
+          const order = ["auto", "preset", "manual"];
+          const cur = ad.aimMode || "auto";
+          ad.aimMode = order[(order.indexOf(cur) + 1) % order.length];
+          showToast(`Режим ПВО «${ad.name}»: ${ad.aimMode.toUpperCase()}`);
+          syncPopovers();
+        });
+        $("ad-btn-preset").addEventListener("click", () => {
+          const ad = state.adBatteries.find((a) => a.id === state.selectedAdBatteryId);
+          if (!ad) return;
+          setPlacementMode("ad-preset");
+          showToast(`Тапните по карте — задать точку цели для «${ad.name}»`);
+        });
+        $("ad-btn-clear-preset").addEventListener("click", () => {
+          const ad = state.adBatteries.find((a) => a.id === state.selectedAdBatteryId);
+          if (!ad) return;
+          ad.presetTarget = null;
+          showToast(`Цель для «${ad.name}» снята`);
+          syncPopovers();
+        });
+      }
+
+      function syncPopovers() {
+        ensureAdControlsInPopover();
+        const cp = $("carrier-popover");
+        const unit = state.units.find((u) => u.id === state.carrierPopoverId);
+        const ad = state.adBatteries.find((a) => a.id === state.selectedAdBatteryId);
+        const unitGrid = cp ? cp.querySelector(".action-grid") : null;
+        const adWrap = $("ad-tactical-controls");
+
+        if (unit && cp) {
+          cp.classList.add("open");
+          if (unitGrid) unitGrid.style.display = "grid";
+          if (adWrap) adWrap.style.display = "none";
+          const reloadBtn = $("cp-reload");
+          if (reloadBtn) reloadBtn.style.display = isBallisticCarrier(unit) ? "none" : "";
+          $("cp-title").textContent = unit.name;
+          const baseName = (unit.homeBase && unit.homeBase.name) || "база";
+          const remSec = Math.ceil(unit.reloadRemainSec || getReloadDurationSec(unit));
+          const nextStepSec = Math.ceil(unit.reloadStepRemainSec || getReloadStepSec(unit));
+          const status = unit.docked
+            ? "В порту Новороссийск"
+            : (unit.moveTarget
+              ? (unit.moveTarget.mode === "dock" ? "Идёт в Новороссийск" : (unit.moveTarget.mode === "reload" ? `Подход к перезарядке → ${baseName} (~${estimateReloadEtaSec(unit)}с, перезарядка ${remSec}с)` : "В движении"))
+              : (unit.rearming ? `На базе: +1 через ${nextStepSec}с (полный ${remSec}с)` : `На позиции · База: ${baseName}`));
+          const tgtReg = unit.assignedTarget ? nearestRegion(unit.assignedTarget.lat, unit.assignedTarget.lon).name : "Киев";
+          const zoneTxt = unit.nationwide ? "вся страна" : (unit.overrideZoneLock ? `${unit.zoneKm} км (снято 2×)` : `${unit.zoneKm} км`);
+          $("cp-info").textContent = `БК: ${unit.ammoLeft}/${unit.ammoMax} · Цель: ${tgtReg} · Радиус: ${zoneTxt} · ${status}`;
+        } else if (ad && cp) {
+          cp.classList.add("open");
+          if (unitGrid) unitGrid.style.display = "none";
+          if (adWrap) adWrap.style.display = "flex";
+          $("cp-title").textContent = ad.isAircraft ? `Перехватчик: ${ad.name}` : `ПВО: ${ad.name}`;
+          const lockTxt = ad.moveTarget
+            ? `Переезд (${ad.moveTarget.mode === "deploy" ? "развёртывание " + (ad.deployTimer || 0).toFixed(1) + "с" : "в пути"}) · ОГОНЬ ЗАБЛОКИРОВАН`
+            : (ad.firingLocked ? `Развёртывание ${Math.max(0, ad.deployTimer || 0).toFixed(1)}с` : (ad.pursuitTargetId ? "Погоня за целью" : (ad.isAircraft ? "Орбита 75 км · Готов" : "На позиции · Готов")));
+          const presetTxt = ad.presetTarget ? `${nearestRegion(ad.presetTarget.lat, ad.presetTarget.lon).name}` : "нет";
+          $("cp-info").textContent = `БК: ${ad.ammo} · Радиус: ${ad.rangeKm} км · ${lockTxt}`;
+          $("ad-status-line").textContent = `Режим: ${(ad.aimMode || "auto").toUpperCase()} · Preset: ${presetTxt}`;
+          $("ad-btn-mode").textContent = `Режим: ${(ad.aimMode || "auto").toUpperCase()}`;
+        } else if (cp) {
+          cp.classList.remove("open");
+        }
+
+        const tp = $("target-popover");
+        const proj = state.projectiles.find((p) => p.id === state.targetPopoverId);
+        if (proj && tp) {
+          tp.classList.add("open");
+          $("tp-title").textContent = `${proj.name} (${proj.speedKmh} км/ч)`;
+          const phase = proj.ballistic ? (proj.flightPhase === "climb" ? "Подъём ↑" : proj.flightPhase === "dive" ? "Падение ↓" : "Марш →") : "Полёт →";
+          const rem = Math.max(0, 2 - (proj.redirectCount || 0));
+          $("tp-info").textContent = `${phase} · Высота: ${(proj.altitudeM / 1000).toFixed(1)} км · Перенаправлений осталось: ${rem} · 2× тык по карте`;
+        } else if (tp) {
+          tp.classList.remove("open");
+        }
+      }
+
+      if ($("cp-close")) $("cp-close").addEventListener("click", () => { state.carrierPopoverId = null; state.selectedAdBatteryId = null; syncPopovers(); });
+      if ($("tp-close")) $("tp-close").addEventListener("click", () => {
+        state.targetPopoverId = null;
+        if (state.followTargetId && !state.pilotedId) state.followTargetId = null;
+        syncPopovers();
+      });
+      if ($("tp-follow")) $("tp-follow").addEventListener("click", () => {
+        if (!state.targetPopoverId) return;
+        state.followTargetId = state.followTargetId === state.targetPopoverId ? null : state.targetPopoverId;
+        showToast(state.followTargetId ? "Слежение включено" : "Слежение выключено");
+      });
+      if ($("tp-pilot")) $("tp-pilot").addEventListener("click", () => {
+        if (!state.targetPopoverId) return;
+        state.pilotedId = state.targetPopoverId;
+        state.followTargetId = state.targetPopoverId;
+        if ($("joystick-overlay")) $("joystick-overlay").classList.add("open");
+      });
+      if ($("joy-exit")) $("joy-exit").addEventListener("click", () => { state.pilotedId = null; if ($("joystick-overlay")) $("joystick-overlay").classList.remove("open"); });
+      if ($("cp-relocate")) $("cp-relocate").addEventListener("click", () => {
+        const u = state.units.find((x) => x.id === state.carrierPopoverId);
+        if (!u) return;
+        state.relocateUnitId = u.id;
+        state.relocateAdId = null;
+        setPlacementMode("relocate");
+        showToast(`Выберите точку передислокации для ${u.name}`);
+      });
+
+      function spawnSingleMunition(unit, payload, itemSpec, targetLat, targetLon, maxRedirects, isPointAimed, idx) {
+        const munName = typeof itemSpec === "string" ? itemSpec : itemSpec.munName;
+        const speedKmh = typeof itemSpec === "string" ? (munName === "Х-555" ? 960 : payload.speedKmh) : (itemSpec.speedKmh || payload.speedKmh);
+        const blastMult = typeof itemSpec === "string" ? (munName === "Х-555" ? 1.75 : 1.0) : (itemSpec.blastMult || 1.0);
+        const heading = Math.atan2(targetLat - unit.lat, targetLon - unit.lon);
+        unit.heading = heading;
+        state.launchEffects.push({ lat: unit.lat, lon: unit.lon, color: munName === "Х-555" ? "#f43f5e" : (payload.ballistic ? "#fb923c" : "#38bdf8"), age: 0, maxAge: 0.9 });
+        for (let i = 0; i < 8; i++) {
+          if (state.smokeParticles.length > 220) state.smokeParticles.shift();
+          const ang = heading + Math.PI + (Math.random() - 0.5) * 1.1;
+          const spd = 0.03 * (0.4 + Math.random());
+          state.smokeParticles.push({
+            lat: unit.lat, lon: unit.lon, vLat: Math.sin(ang) * spd, vLon: Math.cos(ang) * spd,
+            r: 5 + Math.random() * 7, alpha: 0.85, age: 0, maxAge: 0.85,
+            color: munName === "Х-555" ? "#fb7185" : (i < 3 ? "#fef08a" : "#94a3b8")
+          });
+        }
+        const spreadLat = isPointAimed ? 0.02 : 0.16;
+        const spreadLon = isPointAimed ? 0.03 : 0.22;
+        const goalLat = targetLat + (Math.random() - 0.5) * spreadLat;
+        const goalLon = targetLon + (Math.random() - 0.5) * spreadLon;
+        state.projectiles.push({
+          id: "p_" + Date.now() + "_" + idx + "_" + Math.random().toString(36).slice(2, 5),
+          name: munName, silhouette: payload.silhouette, ballistic: payload.ballistic,
+          threat: payload.threat, apogeeKm: payload.apogeeKm || 0, speedKmh, blastMult,
+          lat: unit.lat, lon: unit.lon, targetLat: goalLat, targetLon: goalLon,
+          totalDistKm: Math.max(40, distKm(unit.lat, unit.lon, goalLat, goalLon)),
+          altitudeM: payload.ballistic ? 1400 : 220, descentRateMs: 0,
+          pitchRad: payload.ballistic ? 0.95 : 0, flightPhase: "climb",
+          heading,
+          redirectCount: 0,
+          maxRedirects,
+          trail: [{ lat: unit.lat, lon: unit.lon }]
+        });
+      }
+
+      function launchFromCarrier(unit, targetLat, targetLon, salvoCount, opts) {
+        const spec = CARRIER_CATALOG.find((c) => c.id === unit.catalogId) || CARRIER_CATALOG[0];
+        const payload = spec.payloads.find((p) => p.id === unit.payloadId) || spec.payloads[0];
+        const count = Math.min(unit.ammoLeft, salvoCount);
+        if (count <= 0) { showToast("Боекомплект исчерпан"); return; }
+
+        const isPointAimed = !!(opts && opts.pointAimed);
+        if (!isPointAimed && !canReachTarget(unit, targetLat, targetLon)) {
+          const d = Math.round(distKm(unit.lat, unit.lon, targetLat, targetLon));
+          showToast(`Вне радиуса ${unit.name} (${d} > ${unit.zoneKm} км)`);
+          return;
+        }
+
+        if (unit.kind === "air" && !unit._maneuverDone) {
+          unit._maneuverDone = true;
+          unit.maneuverType = "orbit";
+          unit.maneuverTimer = 1.5;
+          unit.maneuverCenter = { lat: unit.lat, lon: unit.lon };
+          unit.maneuverAngle = unit.heading || 0;
+          unit.pendingLaunch = { targetLat, targetLon, salvoCount: count, opts, midLaunchDone: true };
+          pushNews(`${unit.name} выполняет пусковой вираж.`);
+          return;
+        }
+        unit._maneuverDone = false;
+
+        const usedCount = unit.ammoMax - unit.ammoLeft;
+        const fullComp = getPayloadComposition(payload, unit.ammoMax);
+        const batch = fullComp.slice(usedCount, usedCount + count);
+        unit.ammoLeft -= count;
+        const maxRedirects = (opts && typeof opts.maxRedirects === "number") ? opts.maxRedirects : 2;
+
+        let x555Count = 0;
+        for (let i = 0; i < count; i++) {
+          const itemSpec = batch[i] || { munName: payload.munName, speedKmh: payload.speedKmh, blastMult: 1.0 };
+          if (itemSpec.munName === "Х-555") x555Count++;
+          spawnSingleMunition(unit, payload, itemSpec, targetLat, targetLon, maxRedirects, isPointAimed, i);
+        }
+
+        recomputeAlerts();
+        const extra555 = x555Count > 0 ? ` (в т.ч. ${x555Count}×Х-555 ★)` : "";
+        pushNews(`Пуск ${count}× ${payload.label}${extra555} с ${unit.name} → ${nearestRegion(targetLat, targetLon).name}.`, "warn");
+        if (unit.autoDockNovorossiysk && unit.ammoLeft <= 0 && !unit.docked) {
+          unit.moveTarget = { lat: NOVOROSSIYSK_PORT.lat, lon: NOVOROSSIYSK_PORT.lon, mode: "dock", speedKmh: 62 };
+          pushNews(`${unit.name} отстрелял все 16×Калибр и идёт в порт Новороссийск.`);
+        }
+        syncPopovers(); updateHud();
+      }
+
+      if ($("cp-salvo-1")) $("cp-salvo-1").addEventListener("click", () => {
+        const u = state.units.find((x) => x.id === state.carrierPopoverId);
+        if (u) {
+          const tgt = u.assignedTarget || KYIV_TARGET;
+          launchFromCarrier(u, tgt.lat, tgt.lon, 1, { maxRedirects: 2, pointAimed: !!u.overrideZoneLock });
+        }
+      });
+      if ($("cp-salvo-all")) $("cp-salvo-all").addEventListener("click", () => {
+        const u = state.units.find((x) => x.id === state.carrierPopoverId);
+        if (u) {
+          const tgt = u.assignedTarget || KYIV_TARGET;
+          launchFromCarrier(u, tgt.lat, tgt.lon, u.ammoLeft, { maxRedirects: 2, pointAimed: !!u.overrideZoneLock });
+        }
+      });
+      if ($("cp-rtb")) $("cp-rtb").addEventListener("click", () => {
+        const u = state.units.find((x) => x.id === state.carrierPopoverId);
+        if (!u) return;
+        if (u.kind === "air") {
+          u.moveTarget = { lat: 55.58, lon: 37.78, mode: "rtb", speedKmh: 920 };
+          pushNews(`${u.name} уходит на RTB (Московская обл.).`);
+        } else {
+          state.units = state.units.filter((x) => x.id !== u.id);
+          state.carrierPopoverId = null;
+        }
+        recomputeAlerts(); syncPopovers(); updateHud();
+      });
+
+      function pickHomeBaseForCarrier(catalogId, lat, lon, pId) {
+        if (catalogId === "tu160") return AIRFIELDS.find((a) => a.id === "olenya") || AIRFIELDS[3];
+        if (catalogId === "tu95ms") return AIRFIELDS.find((a) => a.id === "ukrainka") || AIRFIELDS[0];
+        if (catalogId === "tu142") return AIRFIELDS.find((a) => a.id === "olenya") || AIRFIELDS[3];
+        if (catalogId === "mig31k") return AIRFIELDS.find((a) => a.id === "savasleyka") || AIRFIELDS[4];
+        if (catalogId === "tu22m3") {
+          const e1 = AIRFIELDS.find((a) => a.id === "engels");
+          const e2 = AIRFIELDS.find((a) => a.id === "engels2");
+          if (pId === "4x22" && e1) return e1;
+          if (pId === "4x32" && e2) return e2;
+          if (e1 && e2) return distKm(lat, lon, e1.lat, e1.lon) <= distKm(lat, lon, e2.lat, e2.lon) ? e1 : e2;
+          return e1 || e2 || AIRFIELDS[1];
+        }
+        if (catalogId === "su35" || catalogId === "su34" || catalogId === "su57") {
+          return AIRFIELDS.find((a) => a.id === "saratov") || AIRFIELDS[4];
+        }
+        if (catalogId === "bs_carrier") {
+          return { id: "novorossiysk_port", name: "порт Новороссийск", lat: NOVOROSSIYSK_PORT.lat, lon: NOVOROSSIYSK_PORT.lon, color: "#22c55e" };
+        }
+        let best = AIRFIELDS[0], bestD = Infinity;
+        for (const af of AIRFIELDS) {
+          const d = distKm(lat, lon, af.lat, af.lon);
+          if (d < bestD) { bestD = d; best = af; }
+        }
+        return best;
+      }
+
+      const BALLISTIC_CARRIER_IDS = new Set(["iskander", "kn23", "oreshnik", "s400"]);
+
+      function isBallisticCarrier(u) {
+        if (!u) return false;
+        if (BALLISTIC_CARRIER_IDS.has(u.catalogId)) return true;
+        const spec = CARRIER_CATALOG.find((c) => c.id === u.catalogId);
+        const payload = spec && spec.payloads && spec.payloads.find((p) => p.id === u.payloadId);
+        return !!(payload && payload.ballistic && u.catalogId !== "tu22m3" && u.catalogId !== "mig31k");
+      }
+
+      function getReloadStepSec(u) {
+        if (!u) return 15;
+        const spec = CARRIER_CATALOG.find((c) => c.id === u.catalogId);
+        const payload = spec && spec.payloads && spec.payloads.find((p) => p.id === u.payloadId);
+        const isKab = u.catalogId === "su35" || u.catalogId === "su34" || (payload && /КАБ/i.test(payload.label || ""));
+        return isKab ? 20 : 15;
+      }
+
+      function estimateReloadEtaSec(u) {
+        if (!u || !u.moveTarget || u.moveTarget.mode !== "reload") return 0;
+        const dKm = distKm(u.lat, u.lon, u.moveTarget.lat, u.moveTarget.lon);
+        const speedKmh = Math.max(1, u.moveTarget.speedKmh || u.cruiseSpeedKmh || 860);
+        const simFactor = u.kind === "air" ? 18 : 12;
+        return Math.max(1, Math.round(dKm / ((speedKmh / 3600) * simFactor)));
+      }
+
+      function getReloadDurationSec(u) {
+        if (!u) return 15;
+        const missing = Math.max(1, (u.ammoMax || 1) - (u.ammoLeft || 0));
+        return missing * getReloadStepSec(u);
+      }
+
+      function triggerCarrierReload(u) {
+        if (!u) return;
+        if (isBallisticCarrier(u)) {
+          showToast("Баллистику пока перезаряжать нельзя");
+          pushNews(`${u.name}: перезарядка баллистики отключена.`, "warn");
+          return;
+        }
+        const missing = Math.max(0, (u.ammoMax || 0) - (u.ammoLeft || 0));
+        if (missing <= 0) {
+          showToast("Боекомплект уже полный");
+          return;
+        }
+        const base = (u.catalogId === "bs_carrier")
+          ? { id: "novorossiysk_port", name: "порт Новороссийск", lat: NOVOROSSIYSK_PORT.lat, lon: NOVOROSSIYSK_PORT.lon, color: "#22c55e" }
+          : (u.catalogId === "tu22m3"
+            ? pickHomeBaseForCarrier(u.catalogId, u.lat, u.lon, u.payloadId)
+            : (u.homeBase || pickHomeBaseForCarrier(u.catalogId, u.lat, u.lon, u.payloadId)));
+        const stepSec = getReloadStepSec(u);
+        const reloadSec = missing * stepSec;
+        u.homeBase = base;
+        u.rearming = true;
+        u.autoReadyAfterReload = true;
+        u.docked = false;
+        u.reloadStepSec = stepSec;
+        u.reloadStepRemainSec = stepSec;
+        u.reloadDurationSec = reloadSec;
+        u.reloadRemainSec = reloadSec;
+        u.moveTarget = { lat: base.lat, lon: base.lon, mode: "reload", speedKmh: u.kind === "air" ? 940 : (u.kind === "sea" ? 65 : 240) };
+        pushNews(`${u.name} идёт на перезарядку → ${base.name} (+1 каждые ${stepSec}с, всего ${reloadSec}с).`, "warn");
+        showToast(`${u.name} → ${base.name} (+1 / ${stepSec}с)`);
+        syncPopovers();
+      }
+
+      if ($("cp-reload")) $("cp-reload").addEventListener("click", () => {
+        const u = state.units.find((x) => x.id === state.carrierPopoverId);
+        if (u) triggerCarrierReload(u);
+      });
+
+      function spawnCarrier(lat, lon) {
+        const spec = CARRIER_CATALOG.find((c) => c.id === state.selectedCarrierId) || CARRIER_CATALOG[0];
+        const inSea = pointInPolygon(lon, lat, BLACK_SEA_POLY) || pointInPolygon(lon, lat, AZOV_SEA_POLY);
+        if (spec.blackSeaOnly && !inSea) {
+          showToast("Ракетоносец можно ставить только в акватории Чёрного или Азовского моря");
+          return;
+        }
+        const payload = spec.payloads.find((p) => p.id === state.selectedPayloadId) || spec.payloads[0];
+        const unit = {
+          id: "u_" + Date.now() + "_" + Math.random().toString(36).slice(2, 5),
+          catalogId: spec.id, name: spec.name, kind: spec.kind, color: spec.color,
+          zoneKm: spec.zoneKm, nationwide: !!spec.nationwide,
+          blackSeaOnly: !!spec.blackSeaOnly, autoDockNovorossiysk: !!spec.autoDockNovorossiysk,
+          docked: false, lat, lon,
+          heading: Math.atan2(KYIV_TARGET.lat - lat, KYIV_TARGET.lon - lon),
+          bankRad: 0, moveTarget: null, payloadId: payload.id,
+          ammoLeft: payload.count, ammoMax: payload.count,
+          assignedTarget: { lat: KYIV_TARGET.lat, lon: KYIV_TARGET.lon },
+          overrideZoneLock: false,
+          rearming: false,
+          homeBase: pickHomeBaseForCarrier(spec.id, lat, lon, payload.id)
+        };
+        state.units.push(unit);
+        state.carrierPopoverId = unit.id;
+        state.selectedAdBatteryId = null;
+        state.targetPopoverId = null;
+        recomputeAlerts();
+        pushNews(`${unit.name} (${payload.label}) развёрнут (${nearestRegion(lat, lon).name}).`);
+        syncPopovers(); updateHud();
+      }
+
+      function spawnAd(lat, lon) {
+        const spec = AD_CATALOG.find((a) => a.id === state.selectedAdId) || AD_CATALOG[0];
+        const bat = {
+          id: "ad_" + Date.now() + "_" + Math.random().toString(36).slice(2, 5),
+          catalogId: spec.id, name: spec.name, color: spec.color,
+          isAircraft: !!spec.isAircraft,
+          rangeKm: spec.rangeKm, ammo: spec.ammo, probs: spec.probs,
+          lat, lon, cooldown: 0,
+          aimMode: "auto",
+          presetTarget: null,
+          firingLocked: false,
+          deployTimer: 0,
+          moveTarget: null,
+          orbitCenter: { lat, lon },
+          orbitAngle: 0,
+          pursuitTargetId: null,
+          heading: 0,
+          trail: []
+        };
+        state.adBatteries.push(bat);
+        state.selectedAdBatteryId = bat.id;
+        state.carrierPopoverId = null;
+        pushNews(spec.isAircraft
+          ? `Перехватчик F-16 вышел на орбиту 75 км (${nearestRegion(lat, lon).name}, БК 14).`
+          : `ПВО «${spec.name}» развёрнута (${nearestRegion(lat, lon).name}).`);
+        syncPopovers(); updateHud();
+      }
+
+      function spawnReb(lat, lon) {
+        const spec = REB_CATALOG.find((r) => r.id === state.selectedRebId) || REB_CATALOG[0];
+        state.rebBatteries.push({
+          id: "reb_" + Date.now() + "_" + Math.random().toString(36).slice(2, 5),
+          catalogId: spec.id, name: spec.name, color: spec.color,
+          rangeKm: spec.rangeKm, ammo: spec.ammo, jamProb: spec.jamProb,
+          lat, lon, cooldown: 0
+        });
+        pushNews(`РЭБ «${spec.name}» развёрнут (${nearestRegion(lat, lon).name}).`);
+        updateHud();
+      }
+
+      function spawnUavFormation(originLat, originLon, targetLat, targetLon) {
+        const uav = UAV_CATALOG.find((u) => u.id === state.selectedUavId) || UAV_CATALOG[0];
+        const count = state.uavFormationMode === "group" ? state.uavGroupSize : 1;
+        const baseHeading = Math.atan2(targetLat - originLat, targetLon - originLon);
+        const perpLat = -Math.cos(baseHeading), perpLon = Math.sin(baseHeading);
+        for (let i = 0; i < count; i++) {
+          const off = i - (count - 1) / 2;
+          const sp = state.uavFormationMode === "group" ? 0.14 : 0;
+          const startLat = originLat + perpLat * off * sp;
+          const startLon = originLon + perpLon * off * sp;
+          const goalLat = targetLat + (state.uavFormationMode === "group" ? perpLat * off * 0.06 : 0);
+          const goalLon = targetLon + (state.uavFormationMode === "group" ? perpLon * off * 0.06 : 0);
+          state.projectiles.push({
+            id: "uav_" + Date.now() + "_" + i + "_" + Math.random().toString(36).slice(2, 5),
+            name: uav.name, silhouette: "uav", ballistic: false, threat: uav.threat,
+            apogeeKm: 0, speedKmh: uav.speedKmh, blastMult: 1.0, lat: startLat, lon: startLon,
+            targetLat: goalLat, targetLon: goalLon,
+            totalDistKm: Math.max(25, distKm(startLat, startLon, goalLat, goalLon)),
+            altitudeM: 260, descentRateMs: 0, pitchRad: 0, flightPhase: "cruise",
+            heading: Math.atan2(goalLat - startLat, goalLon - startLon),
+            redirectCount: 0,
+            maxRedirects: 2,
+            trail: [{ lat: startLat, lon: startLon }]
+          });
+        }
+        recomputeAlerts();
+        pushNews(`Запущена ${count > 1 ? `группа ${count}× ${uav.name}` : uav.name} → ${nearestRegion(targetLat, targetLon).name}.`, uav.threat === "red" ? "warn" : "info");
+        updateHud();
+      }
+
+      function updateHud() {
+        let red = 0, yellow = 0;
+        for (const lvl of Object.values(state.alerts)) {
+          if (lvl === "red") red++; else if (lvl === "yellow") yellow++;
+        }
+        if ($("hud-timer")) $("hud-timer").textContent = `Прошло времени: ${formatElapsed(state.elapsedSec)}`;
+        if ($("hud-clock")) $("hud-clock").textContent = `Время: ${formatDayClock(state.dayTimeSec)}`;
+        if ($("hud-alerts")) $("hud-alerts").textContent = `Тревог: ${red + yellow} (${red} красн / ${yellow} жёлт)`;
+        if ($("hud-air")) $("hud-air").textContent = `В воздухе: ${state.projectiles.length} · Бортов: ${state.units.length} · Сбито: ${state.interceptedCount} · Прилётов: ${state.hitsCount}`;
+        if ($("hud-fps")) $("hud-fps").textContent = `FPS: ${Math.round(currentFps)}`;
+      }
+
+      function drawAdVector(ad, s) {
+        if (!ctx) return;
+        ctx.save();
+        ctx.translate(s.x, s.y);
+        if (ad.isAircraft) {
+          ctx.rotate(-(ad.heading || 0));
+          ctx.fillStyle = ad.returning ? "#7dd3fc" : "#38bdf8";
+          ctx.strokeStyle = "#e0f2fe";
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.moveTo(18, 0); ctx.lineTo(5, -3.2); ctx.lineTo(-11, -13.5); ctx.lineTo(-14, -9.5);
+          ctx.lineTo(-5, -2.5); ctx.lineTo(-15, -5.2); ctx.lineTo(-17, 0); ctx.lineTo(-15, 5.2);
+          ctx.lineTo(-5, 2.5); ctx.lineTo(-14, 9.5); ctx.lineTo(-11, 13.5); ctx.lineTo(5, 3.2);
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.restore();
+          return;
+        }
+        const col = ad.color || "#38bdf8";
+        ctx.strokeStyle = col;
+        ctx.fillStyle = "#0f172a";
+        ctx.lineWidth = 1.4;
+        ctx.fillRect(-10, -5, 20, 10);
+        ctx.strokeRect(-10, -5, 20, 10);
+        ctx.fillStyle = col;
+        ctx.fillRect(-5, -3.5, 10, 7);
+        ctx.restore();
+      }
+
+      function drawCarrierVector(u, s) {
+        if (!ctx) return;
+        ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(-u.heading);
+        if (u.kind === "air") {
+          ctx.fillStyle = u.color || "#f8fafc";
+          ctx.beginPath();
+          ctx.moveTo(20, 0); ctx.lineTo(5, -4); ctx.lineTo(-15, -17); ctx.lineTo(-19, -12);
+          ctx.lineTo(-9, -3); ctx.lineTo(-22, -7); ctx.lineTo(-24, 0); ctx.lineTo(-22, 7);
+          ctx.lineTo(-9, 3); ctx.lineTo(-19, 12); ctx.lineTo(-15, 17); ctx.lineTo(5, 4);
+          ctx.closePath(); ctx.fill();
+        } else if (u.kind === "sea") {
+          ctx.fillStyle = "#0f172a"; ctx.strokeStyle = u.color || "#38bdf8"; ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(18, 0); ctx.lineTo(8, -6); ctx.lineTo(-16, -5.5);
+          ctx.lineTo(-16, 5.5); ctx.lineTo(8, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = u.docked ? "#22c55e" : "#38bdf8";
+          ctx.fillRect(-6, -3, 12, 6);
+        } else {
+          const len = u.catalogId === "oreshnik" ? 34 : 26;
+          ctx.fillStyle = "#1e293b"; ctx.strokeStyle = u.color || "#38bdf8"; ctx.lineWidth = 1.5;
+          ctx.fillRect(-len / 2, -6, len, 12); ctx.strokeRect(-len / 2, -6, len, 12);
+          ctx.fillStyle = u.color || "#38bdf8";
+          ctx.fillRect(-len / 2 + 2, -4, len - 10, 8);
+        }
+        ctx.restore();
+        if (u.moveTarget) {
+          const t = geoToWorld(u.moveTarget.lon, u.moveTarget.lat);
+          ctx.strokeStyle = "rgba(56,189,248,0.45)"; ctx.setLineDash([4, 4]);
+          ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(t.x, t.y); ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+
+      function drawProjectileVector(p, s) {
+        if (!ctx) return;
+        ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(-p.heading - p.pitchRad);
+        if (p.silhouette === "uav") {
+          const col = p.threat === "red" ? "#ef4444" : "#facc15";
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.moveTo(13, 0); ctx.lineTo(1, -3); ctx.lineTo(-9, -11); ctx.lineTo(-11, -4.5);
+          ctx.lineTo(-6, 0); ctx.lineTo(-11, 4.5); ctx.lineTo(-9, 11); ctx.lineTo(1, 3);
+          ctx.closePath(); ctx.fill();
+        } else if (p.ballistic) {
+          const len = p.silhouette === "oreshnik" ? 18 : 14;
+          ctx.fillStyle = "#f8fafc";
+          ctx.beginPath();
+          ctx.moveTo(len, 0); ctx.lineTo(len * 0.4, -3.5); ctx.lineTo(-len * 0.65, -3);
+          ctx.lineTo(-len * 0.9, -6); ctx.lineTo(-len * 0.65, 0); ctx.lineTo(-len * 0.9, 6);
+          ctx.lineTo(-len * 0.65, 3); ctx.lineTo(len * 0.4, 3.5); ctx.closePath(); ctx.fill();
+        } else {
+          ctx.fillStyle = p.name === "Х-555" ? "#fda4af" : "#e2e8f0";
+          ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(8, -2.6); ctx.lineTo(-10, -2.6); ctx.lineTo(-10, 2.6); ctx.lineTo(8, 2.6); ctx.closePath(); ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function drawPoly(pts) {
+        if (!Array.isArray(pts) || pts.length < 3 || !ctx) return false;
+        ctx.beginPath();
+        let moved = false;
+        for (let i = 0; i < pts.length; i++) {
+          const rawLon = pts[i] && pts[i][0];
+          const rawLat = pts[i] && pts[i][1];
+          if (!Number.isFinite(rawLon) || !Number.isFinite(rawLat)) continue;
+          const pt = geoToWorld(rawLon, rawLat);
+          if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
+          if (!moved) { ctx.moveTo(pt.x, pt.y); moved = true; }
+          else { ctx.lineTo(pt.x, pt.y); }
+        }
+        if (!moved) return false;
+        ctx.closePath();
+        return true;
+      }
+
+      function drawTargetDot(lat, lon, color, label) {
+        if (!ctx) return;
+        const pt = geoToWorld(lon, lat);
+        ctx.save();
+        ctx.fillStyle = color;
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, 5.5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1.6; ctx.stroke();
+        if (label) {
+          ctx.fillStyle = "#f8fafc"; ctx.font = "600 9px Inter, sans-serif";
+          ctx.fillText(label, pt.x + 8, pt.y + 3);
+        }
+        ctx.restore();
+      }
+
+      function drawAirfieldMarker(af) {
+        if (!ctx) return;
+        const pt = geoToWorld(af.lon, af.lat);
+        if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
+        ctx.save();
+        ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+        ctx.strokeStyle = af.color || "#38bdf8";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.strokeStyle = "#e2e8f0"; ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(pt.x - 3.8, pt.y); ctx.lineTo(pt.x + 3.8, pt.y);
+        ctx.moveTo(pt.x, pt.y - 3.8); ctx.lineTo(pt.x, pt.y + 3.8);
+        ctx.stroke();
+        ctx.fillStyle = "#cbd5e1"; ctx.font = "600 9px Inter, sans-serif";
+        const afLabel = Array.isArray(af.munitions) && af.munitions.length ? `${af.name} [${af.munitions.join(", ")}]` : af.name;
+        ctx.fillText(afLabel, pt.x + 9, pt.y + 3);
+        ctx.restore();
+      }
+
+      function drawFallbackBackdrop() {
+        if (!ctx) return;
+        ctx.save();
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.08)";
+        ctx.lineWidth = 1;
+        for (let lon = 20; lon <= 48; lon += 4) {
+          const a = geoToWorld(lon, 41), b = geoToWorld(lon, 59);
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        }
+        for (let lat = 42; lat <= 58; lat += 2) {
+          const a = geoToWorld(20, lat), b = geoToWorld(48, lat);
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        }
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+        if (drawPoly(BLACK_SEA_POLY)) { ctx.fillStyle = "rgba(14, 116, 144, 0.12)"; ctx.fill(); ctx.stroke(); }
+        if (drawPoly(AZOV_SEA_POLY)) { ctx.fillStyle = "rgba(14, 116, 144, 0.12)"; ctx.fill(); ctx.stroke(); }
+        ctx.restore();
+      }
+
+      function renderFrame() {
+        if (!canvas || !ctx) return;
+        ensureValidCamera();
+        if (canvas.width <= 0 || canvas.height <= 0 || viewW <= 0 || viewH <= 0) {
+          resizeCanvas();
+        }
+        ctx.setTransform(dprScale, 0, 0, dprScale, 0, 0);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = "source-over";
+        ctx.setLineDash([]);
+        const phase = getDayPhase(state.dayTimeSec || 0);
+        ctx.fillStyle = phase === "day" ? "#0c192e" : (phase === "dawn" || phase === "dusk" ? "#131326" : "#060912");
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        const mapLayerErrors = [];
+
+        try {
+          drawFallbackBackdrop();
+        } catch (e) {}
+
+        try {
+          const selUnit = state.units.find((u) => u.id === state.carrierPopoverId);
+          if (selUnit && !selUnit.nationwide && Number.isFinite(selUnit.zoneKm)) {
+            const s = geoToWorld(selUnit.lon, selUnit.lat);
+            const radPx = (selUnit.zoneKm / 111) * 54 * state.view.zoom;
+            ctx.save();
+            ctx.strokeStyle = "rgba(251,146,60,0.45)";
+            ctx.setLineDash([6, 5]);
+            ctx.lineWidth = 1.4;
+            ctx.beginPath(); ctx.arc(s.x, s.y, radPx, 0, Math.PI * 2); ctx.stroke();
+            ctx.restore();
+          }
+          if (selUnit && selUnit.assignedTarget) {
+            const uPt = geoToWorld(selUnit.lon, selUnit.lat);
+            const tPt = geoToWorld(selUnit.assignedTarget.lon, selUnit.assignedTarget.lat);
+            ctx.save();
+            ctx.strokeStyle = selUnit.overrideZoneLock ? "rgba(250,204,21,0.75)" : "rgba(56,189,248,0.55)";
+            ctx.setLineDash([5, 4]);
+            ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.moveTo(uPt.x, uPt.y); ctx.lineTo(tPt.x, tPt.y); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+            const regName = nearestRegion(selUnit.assignedTarget.lat, selUnit.assignedTarget.lon).name;
+            drawTargetDot(selUnit.assignedTarget.lat, selUnit.assignedTarget.lon, selUnit.overrideZoneLock ? "#facc15" : "#38bdf8", `Цель ${selUnit.name}: ${regName}`);
+          }
+          ctx.save();
+          for (const r of REGIONS) {
+            if (r.country !== "RU") continue;
+            if (!drawPoly(r.poly)) continue;
+            ctx.fillStyle = "#162032"; ctx.fill();
+            ctx.strokeStyle = "rgba(148,163,184,0.48)"; ctx.lineWidth = 1.2; ctx.stroke();
+          }
+          ctx.restore();
+        } catch (e) { mapLayerErrors.push("ru"); }
+
+        try {
+          ctx.save();
+          for (const r of REGIONS) {
+            if (r.country !== "UA") continue;
+            const alert = state.alerts[r.id];
+            if (!drawPoly(r.poly)) continue;
+            const clearRemain = (state.allClearFlash && state.allClearFlash[r.id]) || 0;
+            ctx.fillStyle = alert === "red"
+              ? "rgba(220,38,38,0.62)"
+              : alert === "yellow"
+                ? "rgba(234,179,8,0.52)"
+                : clearRemain > 0
+                  ? `rgba(34,197,94,${Math.min(0.55, 0.22 + (clearRemain / 2.0) * 0.33)})`
+                  : (r.isCity ? "#2563eb" : "#1e293b");
+            ctx.fill();
+            ctx.strokeStyle = alert === "red" ? "#fca5a5" : alert === "yellow" ? "#fde047" : "rgba(203,213,225,0.65)";
+            ctx.lineWidth = r.isCity ? 1.8 : 1.25;
+            ctx.stroke();
+          }
+          ctx.restore();
+        } catch (e) { mapLayerErrors.push("ua"); }
+
+        try {
+          ctx.save();
+          ctx.font = "600 9px Inter, sans-serif";
+          ctx.textAlign = "center";
+          for (const r of REGIONS) {
+            const p = geoToWorld(r.lon, r.lat);
+            ctx.fillStyle = r.country === "RU" ? "rgba(203,213,225,0.75)" : "#f1f5f9";
+            ctx.fillText(r.name, p.x, p.y + 3);
+          }
+          ctx.restore();
+        } catch (e) { mapLayerErrors.push("labels"); }
+
+        lastMapRenderError = mapLayerErrors.join(", ");
+
+        try {
+          for (const af of AIRFIELDS) drawAirfieldMarker(af);
+          ctx.save();
+          const np = geoToWorld(NOVOROSSIYSK_PORT.lon, NOVOROSSIYSK_PORT.lat);
+          ctx.fillStyle = "#22c55e";
+          ctx.beginPath(); ctx.arc(np.x, np.y, 4.5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#bbf7d0"; ctx.font = "600 9px Inter, sans-serif";
+          ctx.fillText("Порт Новороссийск", np.x + 7, np.y + 3);
+          ctx.restore();
+        } catch (e) {}
+
+        try {
+          ctx.save();
+          for (const sp of state.smokeParticles) {
+            const s = geoToWorld(sp.lon, sp.lat);
+            ctx.fillStyle = sp.color; ctx.globalAlpha = Math.max(0, sp.alpha);
+            ctx.beginPath(); ctx.arc(s.x, s.y, sp.r, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+          for (const le of state.launchEffects) {
+            const s = geoToWorld(le.lon, le.lat);
+            const t = le.age / le.maxAge;
+            ctx.strokeStyle = le.color; ctx.globalAlpha = Math.max(0, 1 - t); ctx.lineWidth = 2.5;
+            ctx.beginPath(); ctx.arc(s.x, s.y, 8 + t * 44, 0, Math.PI * 2); ctx.stroke();
+          }
+          ctx.restore();
+        } catch (e) {}
+
+        try {
+          ctx.save();
+          for (const ad of state.adBatteries) {
+            const center = ad.orbitCenter || { lat: ad.lat, lon: ad.lon };
+            const sCenter = geoToWorld(center.lon, center.lat);
+            const s = geoToWorld(ad.lon, ad.lat);
+            const radPx = (ad.rangeKm / 111) * 54 * state.view.zoom;
+            const isSel = ad.id === state.selectedAdBatteryId;
+            if (ad.isAircraft && ad.trail && ad.trail.length > 1) {
+              ctx.strokeStyle = "rgba(56,189,248,0.45)"; ctx.lineWidth = 1.6;
+              ctx.beginPath();
+              ad.trail.forEach((pt, idx) => {
+                const sp = geoToWorld(pt.lon, pt.lat);
+                if (idx === 0) ctx.moveTo(sp.x, sp.y); else ctx.lineTo(sp.x, sp.y);
+              });
+              ctx.stroke();
+            }
+            ctx.strokeStyle = ad.isAircraft
+              ? (isSel ? "rgba(125,211,252,0.9)" : "rgba(56,189,248,0.68)")
+              : (ad.firingLocked ? "rgba(250,204,21,0.35)" : (isSel ? "rgba(56,189,248,0.65)" : "rgba(56,189,248,0.28)"));
+            ctx.lineWidth = ad.isAircraft ? (isSel ? 2.2 : 1.6) : (isSel ? 1.8 : 1.0);
+            if (ad.isAircraft) ctx.setLineDash([7, 4]);
+            ctx.beginPath(); ctx.arc(ad.isAircraft ? sCenter.x : s.x, ad.isAircraft ? sCenter.y : s.y, radPx, 0, Math.PI * 2); ctx.stroke();
+            ctx.setLineDash([]);
+
+            if (ad.isAircraft && ad.pursuitTargetId) {
+              const tgt = state.projectiles.find((p) => p.id === ad.pursuitTargetId);
+              if (tgt) {
+                const st = geoToWorld(tgt.lon, tgt.lat);
+                ctx.strokeStyle = "rgba(56,189,248,0.85)"; ctx.setLineDash([5, 3]); ctx.lineWidth = 1.8;
+                ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(st.x, st.y); ctx.stroke();
+                ctx.setLineDash([]);
+              }
+            }
+            if (ad.moveTarget) {
+              const mt = geoToWorld(ad.moveTarget.lon, ad.moveTarget.lat);
+              ctx.strokeStyle = "rgba(250,204,21,0.65)"; ctx.setLineDash([5, 4]);
+              ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(mt.x, mt.y); ctx.stroke();
+              ctx.setLineDash([]);
+            }
+            if (ad.presetTarget) {
+              drawTargetDot(ad.presetTarget.lat, ad.presetTarget.lon, "#22c55e", "Preset");
+            }
+            drawAdVector(ad, s);
+            ctx.fillStyle = "#e2e8f0"; ctx.font = "9px Inter, sans-serif";
+            const lockBadge = ad.moveTarget ? " [ЕДЕТ]" : (ad.firingLocked ? " [РАЗВ]" : (ad.pursuitTargetId ? " [ПОГОНЯ]" : ""));
+            ctx.fillText(`${ad.name} (${ad.ammo})${lockBadge}`, s.x + 14, s.y + 4);
+          }
+          ctx.restore();
+        } catch (e) {}
+
+        try {
+          ctx.save();
+          for (const rb of state.rebBatteries) {
+            const s = geoToWorld(rb.lon, rb.lat);
+            const radPx = (rb.rangeKm / 111) * 54 * state.view.zoom;
+            ctx.strokeStyle = rb.ammo > 0 ? "rgba(168,85,247,0.42)" : "rgba(148,163,184,0.2)";
+            ctx.setLineDash([4, 4]);
+            ctx.beginPath(); ctx.arc(s.x, s.y, Math.max(8, radPx), 0, Math.PI * 2); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = rb.ammo > 0 ? "#a855f7" : "#64748b";
+            ctx.beginPath(); ctx.arc(s.x, s.y, 7, 0, Math.PI * 2); ctx.fill();
+          }
+          for (const w of state.rebWaves) {
+            const s = geoToWorld(w.lon, w.lat);
+            const t = w.age / w.maxAge;
+            ctx.strokeStyle = `rgba(192,132,252,${Math.max(0, 1 - t)})`; ctx.lineWidth = 2.2;
+            ctx.beginPath(); ctx.arc(s.x, s.y, 6 + t * 38, 0, Math.PI * 2); ctx.stroke();
+          }
+          for (const r of state.adRetreats) {
+            const s = geoToWorld(r.lon, r.lat);
+            drawAdVector(r, s);
+            if (r.isAircraft) {
+              ctx.fillStyle = "#bae6fd";
+              ctx.font = "9px Inter, sans-serif";
+              ctx.fillText(`${r.name} → RTB`, s.x + 14, s.y + 3);
+            }
+          }
+          ctx.restore();
+        } catch (e) {}
+
+        try {
+          ctx.save();
+          for (const ic of state.interceptors) {
+            const s = geoToWorld(ic.lon, ic.lat);
+            ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 1.6;
+            if (ic.trail && ic.trail.length > 1) {
+              ctx.beginPath();
+              ic.trail.forEach((pt, idx) => {
+                const sp = geoToWorld(pt.lon, pt.lat);
+                if (idx === 0) ctx.moveTo(sp.x, sp.y); else ctx.lineTo(sp.x, sp.y);
+              });
+              ctx.stroke();
+            }
+            ctx.fillStyle = "#e0f2fe"; ctx.beginPath(); ctx.arc(s.x, s.y, 2.8, 0, Math.PI * 2); ctx.fill();
+          }
+          ctx.restore();
+        } catch (e) {}
+
+        try {
+          ctx.save();
+          for (const u of state.units) {
+            const s = geoToWorld(u.lon, u.lat);
+            if (u.rearming && u.homeBase) {
+              const bp = geoToWorld(u.homeBase.lon, u.homeBase.lat);
+              ctx.save();
+              ctx.strokeStyle = "rgba(34,197,94,0.6)";
+              ctx.setLineDash([6, 4]);
+              ctx.lineWidth = 1.6;
+              ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(bp.x, bp.y); ctx.stroke();
+              ctx.restore();
+            }
+            drawCarrierVector(u, s);
+            ctx.fillStyle = "#e2e8f0"; ctx.font = "10px Inter, sans-serif";
+            const tag = u.docked ? " [ПОРТ]" : (u.moveTarget && u.moveTarget.mode === "reload" ? ` [К ПЕРЕЗАРЯДКЕ ~${estimateReloadEtaSec(u)}с]` : (u.rearming ? ` [+1 / ${Math.ceil(u.reloadStepRemainSec || getReloadStepSec(u))}с · ${Math.ceil(u.reloadRemainSec || 0)}с]` : ""));
+            ctx.fillText(`${u.name} (${u.ammoLeft})${tag}`, s.x + 14, s.y - 8);
+          }
+          ctx.restore();
+        } catch (e) {}
+
+        try {
+          ctx.save();
+          for (const p of state.projectiles) {
+            if (p.trail && p.trail.length > 1) {
+              ctx.strokeStyle = p.name === "Х-555"
+                ? "rgba(244,63,94,0.85)"
+                : (p.threat === "yellow" ? "rgba(250,204,21,0.58)" : "rgba(239,68,68,0.68)");
+              ctx.lineWidth = p.name === "Х-555" ? 2.4 : 1.6;
+              ctx.beginPath();
+              p.trail.forEach((pt, idx) => {
+                const sp = geoToWorld(pt.lon, pt.lat);
+                if (idx === 0) ctx.moveTo(sp.x, sp.y); else ctx.lineTo(sp.x, sp.y);
+              });
+              ctx.stroke();
+            }
+            const s = geoToWorld(p.lon, p.lat + (p.ballistic ? (p.altitudeM / 1000) * 0.015 : 0));
+            drawProjectileVector(p, s);
+            ctx.fillStyle = p.name === "Х-555" ? "#fda4af" : "#f8fafc";
+            ctx.font = "9px Inter, sans-serif";
+            ctx.fillText(`${p.name}${p.name === "Х-555" ? " ★" : ""} ${(p.altitudeM / 1000).toFixed(1)}км`, s.x + 12, s.y - 4);
+          }
+          ctx.restore();
+        } catch (e) {}
+
+        try {
+          ctx.save();
+          for (const ex of state.explosions) {
+            const s = geoToWorld(ex.lon, ex.lat);
+            const rad = ex.r * 26 * state.view.zoom;
+            ctx.fillStyle = `rgba(239,68,68,${Math.max(0, ex.alpha * 0.35)})`;
+            ctx.beginPath(); ctx.arc(s.x, s.y, rad * 0.7, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = `rgba(251,146,60,${Math.max(0, ex.alpha)})`; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.arc(s.x, s.y, rad, 0, Math.PI * 2); ctx.stroke();
+          }
+          ctx.restore();
+        } catch (e) {}
+
+        consecutiveRenderErrors = 0;
+      }
+
+      function updateSimulation(dt) {
+        state.elapsedSec += dt;
+        if (!state.timePaused) {
+          state.dayTimeSec = (state.dayTimeSec + dt * (state.timeSpeed || 60)) % 86400;
+        }
+        if (!panState.active && panState.pinchDist === 0) {
+          state.view.centerLat += state.viewVel.lat * dt;
+          state.view.centerLon += state.viewVel.lon * dt;
+          state.viewVel.lat *= Math.pow(0.04, dt);
+          state.viewVel.lon *= Math.pow(0.04, dt);
+        }
+
+        for (let i = state.units.length - 1; i >= 0; i--) {
+          const u = state.units[i];
+          if (u.rearming && !u.moveTarget && typeof u.reloadRemainSec === "number") {
+            const stepSec = u.reloadStepSec || getReloadStepSec(u);
+            if (typeof u.reloadStepRemainSec !== "number" || u.reloadStepRemainSec <= 0) {
+              u.reloadStepRemainSec = stepSec;
+            }
+            u.reloadRemainSec = Math.max(0, u.reloadRemainSec - dt);
+            u.reloadStepRemainSec -= dt;
+            let added = 0;
+            while (u.reloadStepRemainSec <= 0 && u.ammoLeft < u.ammoMax) {
+              u.ammoLeft += 1;
+              added += 1;
+              u.reloadStepRemainSec += stepSec;
+            }
+            if (added > 0) {
+              const bName = (u.homeBase && u.homeBase.name) || "авиабазу";
+              pushNews(`${u.name}: +${added} БК на ${bName} (${u.ammoLeft}/${u.ammoMax}).`, "info");
+              syncPopovers();
+            }
+            if (u.ammoLeft >= u.ammoMax || u.reloadRemainSec <= 0) {
+              u.ammoLeft = u.ammoMax;
+              u.rearming = false;
+              u.reloadRemainSec = 0;
+              u.reloadStepRemainSec = 0;
+              u.moveTarget = null;
+              if (u.catalogId === "bs_carrier") u.docked = true;
+              const bName = (u.homeBase && u.homeBase.name) || "авиабазу";
+              pushNews(`${u.name} полностью перезаряжен и стоит на ${bName} (БК ${u.ammoLeft}/${u.ammoMax}).`, "info");
+              showToast(`${u.name} перезаряжен и стоит на базе`);
+              syncPopovers();
+            }
+            continue;
+          }
+          if (u.maneuverTimer && u.maneuverTimer > 0) {
+            u.maneuverTimer = Math.max(0, u.maneuverTimer - dt);
+            u.maneuverAngle = (u.maneuverAngle || 0) + dt * 3.9;
+            const rDeg = (u.catalogId === "tu160" || u.catalogId === "tu95ms" || u.catalogId === "tu22m3") ? 0.36 : 0.22;
+            const c = u.maneuverCenter || { lat: u.lat, lon: u.lon };
+            u.lat = c.lat + Math.sin(u.maneuverAngle) * rDeg;
+            u.lon = c.lon + Math.cos(u.maneuverAngle) * rDeg * 1.25;
+            u.heading = u.maneuverAngle + Math.PI * 0.5;
+            if (u.maneuverTimer <= 0 && u.pendingLaunch) {
+              const pl = u.pendingLaunch;
+              u.pendingLaunch = null;
+              u._maneuverDone = true;
+              if (pl.salvoCount > 0) launchFromCarrier(u, pl.targetLat, pl.targetLon, pl.salvoCount, pl.opts);
+              u._maneuverDone = false;
+            }
+            continue;
+          }
+          if (!u.moveTarget) continue;
+          const mt = u.moveTarget;
+          const dLat = mt.lat - u.lat, dLon = mt.lon - u.lon;
+          const dKm = Math.max(0.05, distKm(u.lat, u.lon, mt.lat, mt.lon));
+          const stepKm = ((mt.speedKmh || 860) / 3600) * dt * (u.kind === "air" ? 18 : 12);
+          u.heading = Math.atan2(dLat, dLon);
+          if (dKm <= stepKm) {
+            u.lat = mt.lat; u.lon = mt.lon;
+            const mode = mt.mode; u.moveTarget = null;
+            if (mode === "rtb") { state.units.splice(i, 1); if (state.carrierPopoverId === u.id) state.carrierPopoverId = null; }
+            else if (mode === "dock") { u.docked = true; pushNews(`${u.name} ошвартовался в порту Новороссийск.`); }
+            else if (mode === "reload") {
+              u.rearming = true;
+              const stepSec = getReloadStepSec(u);
+              const missing = Math.max(0, (u.ammoMax || 0) - (u.ammoLeft || 0));
+              u.reloadStepSec = stepSec;
+              u.reloadStepRemainSec = stepSec;
+              u.reloadRemainSec = missing * stepSec;
+              const bName = (u.homeBase && u.homeBase.name) || "авиабазу";
+              pushNews(`${u.name} встал на ${bName} — +1 БК каждые ${stepSec}с (${Math.ceil(u.reloadRemainSec)}с до полного).`, "warn");
+            }
+          } else {
+            u.lat += dLat * (stepKm / dKm); u.lon += dLon * (stepKm / dKm);
+          }
+        }
+
+        for (const ad of state.adBatteries) {
+          ad.cooldown = Math.max(0, (ad.cooldown || 0) - dt);
+          if (ad.isAircraft && !ad.moveTarget) {
+            const center = ad.orbitCenter || { lat: ad.lat, lon: ad.lon };
+            const rLat = ad.rangeKm / 111.0;
+            const rLon = ad.rangeKm / (111.0 * Math.cos((center.lat * Math.PI) / 180) || 1);
+            const pursuitTarget = ad.pursuitTargetId ? state.projectiles.find((p) => p.id === ad.pursuitTargetId) : null;
+            if (pursuitTarget && distKm(center.lat, center.lon, pursuitTarget.lat, pursuitTarget.lon) <= ad.rangeKm * 1.15) {
+              const dLat = pursuitTarget.lat - ad.lat;
+              const dLon = pursuitTarget.lon - ad.lon;
+              const dKm = Math.max(0.05, distKm(ad.lat, ad.lon, pursuitTarget.lat, pursuitTarget.lon));
+              const stepKm = (getAdMoveSpeedKmh(ad.catalogId) / 3600) * dt * 16;
+              ad.heading = Math.atan2(dLat, dLon);
+              if (dKm > stepKm) { ad.lat += dLat * (stepKm / dKm); ad.lon += dLon * (stepKm / dKm); }
+            } else {
+              ad.pursuitTargetId = null;
+              ad.orbitAngle = (ad.orbitAngle || 0) + dt * 0.65;
+              const nextLat = center.lat + Math.sin(ad.orbitAngle) * rLat;
+              const nextLon = center.lon + Math.cos(ad.orbitAngle) * rLon;
+              ad.heading = Math.atan2(nextLat - ad.lat, nextLon - ad.lon);
+              ad.lat = nextLat; ad.lon = nextLon;
+            }
+            ad.trail = ad.trail || [];
+            ad.trail.push({ lat: ad.lat, lon: ad.lon });
+            if (ad.trail.length > 24) ad.trail.shift();
+          }
+          if (ad.moveTarget) {
+            ad.firingLocked = true;
+            const mt = ad.moveTarget;
+            const dLat = mt.lat - ad.lat, dLon = mt.lon - ad.lon;
+            const dKm = Math.max(0.05, distKm(ad.lat, ad.lon, mt.lat, mt.lon));
+            const stepKm = ((mt.speedKmh || 120) / 3600) * dt * (ad.isAircraft ? 18 : 10);
+            if (ad.isAircraft) ad.heading = Math.atan2(dLat, dLon);
+            if (dKm <= stepKm) {
+              ad.lat = mt.lat; ad.lon = mt.lon;
+              ad.orbitCenter = { lat: mt.lat, lon: mt.lon };
+              ad.orbitAngle = 0; ad.moveTarget = null;
+              ad.deployTimer = getAdDeployTimeSec(ad.catalogId);
+              pushNews(ad.isAircraft ? `F-16 вышел на новый круг 75 км.` : `ПВО «${ad.name}» прибыла — развёртывание.`);
+            } else {
+              ad.lat += dLat * (stepKm / dKm); ad.lon += dLon * (stepKm / dKm);
+            }
+            continue;
+          }
+          if ((ad.deployTimer || 0) > 0) {
+            ad.firingLocked = true;
+            ad.deployTimer = Math.max(0, ad.deployTimer - dt);
+            if (ad.deployTimer <= 0) ad.firingLocked = false;
+            continue;
+          }
+          ad.firingLocked = false;
+
+          const bomberProb = BOMBER_AD_PROBS[ad.catalogId] || 0;
+          if (bomberProb > 0 && ad.ammo > 0 && ad.cooldown <= 0 && state.units.length > 0) {
+            const hasActiveBomberShot = state.interceptors.some((ic) => ic.sourceAdId === ad.id && ic.targetKind === "air");
+            if (!hasActiveBomberShot) {
+              let bestBomber = null, bestBomberDist = Infinity;
+              for (const u of state.units) {
+                if (u.kind !== "air") continue;
+                const d = distKm(ad.lat, ad.lon, u.lat, u.lon);
+                if (d <= ad.rangeKm && d < bestBomberDist) { bestBomberDist = d; bestBomber = u; }
+              }
+              if (bestBomber) {
+                ad.ammo -= 1;
+                ad.cooldown = 1.4;
+                state.interceptors.push({
+                  id: "ic_" + Date.now() + "_" + Math.random().toString(36).slice(2, 5),
+                  sourceAdId: ad.id, adName: ad.name, targetKind: "air", targetId: bestBomber.id,
+                  hitProb: bomberProb, lat: ad.lat, lon: ad.lon, speedKmh: 4200,
+                  trail: [{ lat: ad.lat, lon: ad.lon }]
+                });
+              }
+            }
+          }
+
+          if (ad.ammo <= 0 || ad.cooldown > 0 || state.projectiles.length === 0) continue;
+          const mode = ad.aimMode || "auto";
+          if (mode === "manual") continue;
+
+          if (ad.isAircraft) {
+            const center = ad.orbitCenter || { lat: ad.lat, lon: ad.lon };
+            const inCircle = state.projectiles.filter((p) => distKm(center.lat, center.lon, p.lat, p.lon) <= ad.rangeKm);
+            if (inCircle.length > 0) {
+              const shahed = inCircle.find((p) => /Герань|Шахед/i.test(p.name));
+              if (shahed) ad.pursuitTargetId = shahed.id;
+              let firedAny = false;
+              for (const p of inCircle) {
+                if (ad.ammo <= 0) break;
+                const alreadyInFlight = state.interceptors.some((ic) => ic.targetKind === "proj" && ic.targetId === p.id);
+                if (alreadyInFlight) continue;
+                let hitProb = ad.probs.cruise;
+                if (p.name === "Орешник") hitProb = ad.probs.oreshnik;
+                else if (p.ballistic) hitProb = ad.probs.ballistic;
+                else if (p.silhouette === "uav") hitProb = ad.probs.uav;
+                state.interceptors.push({
+                  id: "ic_" + Date.now() + "_" + p.id + "_" + Math.random().toString(36).slice(2, 4),
+                  sourceAdId: ad.id, adName: ad.name, targetKind: "proj", targetId: p.id, hitProb,
+                  lat: ad.lat, lon: ad.lon, speedKmh: 4100,
+                  trail: [{ lat: ad.lat, lon: ad.lon }]
+                });
+                ad.ammo -= 1;
+                firedAny = true;
+              }
+              if (firedAny) ad.cooldown = 0.85;
+              if (ad.ammo <= 0) {
+                state.adRetreats.push({
+                  id: ad.id, catalogId: ad.catalogId, color: ad.color, name: ad.name,
+                  isAircraft: true, returning: true,
+                  lat: ad.lat, lon: ad.lon,
+                  heading: Math.atan2(KYIV_TARGET.lat - ad.lat, KYIV_TARGET.lon - ad.lon),
+                  speedKmh: 1200
+                });
+                if (state.selectedAdBatteryId === ad.id) state.selectedAdBatteryId = null;
+                pushNews(`F-16 израсходовал БК (14) и уходит на аэродром как истребитель.`);
+              }
+            }
+            continue;
+          }
+
+          let best = null, bestScore = Infinity;
+          for (const p of state.projectiles) {
+            const d = distKm(ad.lat, ad.lon, p.lat, p.lon);
+            if (d > ad.rangeKm) continue;
+            let score = d;
+            if (mode === "preset" && ad.presetTarget) {
+              score = distKm(p.targetLat, p.targetLon, ad.presetTarget.lat, ad.presetTarget.lon) + d * 0.15;
+            }
+            if (score < bestScore) { bestScore = score; best = p; }
+          }
+          if (best) {
+            ad.ammo -= 1;
+            ad.cooldown = 1.1;
+            const hitProb = (ad.probs && ad.probs[best.silhouette === "uav" ? "uav" : (best.ballistic ? "ballistic" : "cruise")]) || 0.5;
+            state.interceptors.push({
+              id: "ic_" + Date.now() + "_" + Math.random().toString(36).slice(2, 5),
+              sourceAdId: ad.id, adName: ad.name, targetKind: "proj", targetId: best.id, hitProb,
+              lat: ad.lat, lon: ad.lon, speedKmh: 3800,
+              trail: [{ lat: ad.lat, lon: ad.lon }]
+            });
+            if (ad.ammo <= 0) {
+              state.adRetreats.push({ id: ad.id, catalogId: ad.catalogId, color: ad.color, name: ad.name, isAircraft: false, lat: ad.lat, lon: ad.lon, speedKmh: 1200 });
+              if (state.selectedAdBatteryId === ad.id) state.selectedAdBatteryId = null;
+              pushNews(`У ПВО «${ad.name}» закончился БК — уходит в Киев.`);
+            }
+          }
+        }
+        state.adBatteries = state.adBatteries.filter((a) => a.ammo > 0);
+
+        for (let i = state.adRetreats.length - 1; i >= 0; i--) {
+          const r = state.adRetreats[i];
+          const dLat = KYIV_TARGET.lat - r.lat, dLon = KYIV_TARGET.lon - r.lon;
+          const dKm = Math.max(0.1, distKm(r.lat, r.lon, KYIV_TARGET.lat, KYIV_TARGET.lon));
+          const stepKm = (r.speedKmh / 3600) * dt * 20;
+          if (r.isAircraft) r.heading = Math.atan2(dLat, dLon);
+          if (dKm <= stepKm) state.adRetreats.splice(i, 1);
+          else { r.lat += dLat * (stepKm / dKm); r.lon += dLon * (stepKm / dKm); }
+        }
+
+        for (const rb of state.rebBatteries) {
+          rb.cooldown = Math.max(0, (rb.cooldown || 0) - dt);
+          if (rb.ammo <= 0 || rb.cooldown > 0 || state.projectiles.length === 0) continue;
+          const target = state.projectiles.find((p) => !p.jammed && distKm(rb.lat, rb.lon, p.lat, p.lon) <= rb.rangeKm);
+          if (target) {
+            rb.ammo -= 1; rb.cooldown = 1.4;
+            state.rebWaves.push({ lat: rb.lat, lon: rb.lon, age: 0, maxAge: 0.9 });
+            if (Math.random() <= rb.jamProb) {
+              target.jammed = true; target.jamRemainKm = 5.0; target.spinPhase = 0;
+              pushNews(`РЭБ «${rb.name}» сбил с курса ${target.name} — падение через 5 км.`);
+            }
+          }
+        }
+        for (let i = state.rebWaves.length - 1; i >= 0; i--) {
+          state.rebWaves[i].age += dt;
+          if (state.rebWaves[i].age >= state.rebWaves[i].maxAge) state.rebWaves.splice(i, 1);
+        }
+
+        for (let i = state.interceptors.length - 1; i >= 0; i--) {
+          const ic = state.interceptors[i];
+          const isAir = ic.targetKind === "air";
+          const list = isAir ? state.units : state.projectiles;
+          const targetIdx = list.findIndex((p) => p.id === ic.targetId);
+          if (targetIdx === -1) { state.interceptors.splice(i, 1); continue; }
+          const tgt = list[targetIdx];
+          const dLat = tgt.lat - ic.lat, dLon = tgt.lon - ic.lon;
+          const dKm = Math.max(0.1, distKm(ic.lat, ic.lon, tgt.lat, tgt.lon));
+          const stepKm = (ic.speedKmh / 3600) * dt * 26;
+          if (dKm <= stepKm) {
+            if (Math.random() <= ic.hitProb) {
+              state.interceptedCount += 1;
+              state.explosions.push({ lat: tgt.lat, lon: tgt.lon, r: 0.16, alpha: 1 });
+              if (isAir) {
+                pushNews(`${ic.adName} сбил бомбардировщик ${tgt.name}!`, "hit");
+                if (state.carrierPopoverId === tgt.id) state.carrierPopoverId = null;
+              } else {
+                pushNews(`${ic.adName} перехватил ${tgt.name}.`);
+                if (state.targetPopoverId === tgt.id) state.targetPopoverId = null;
+              }
+              list.splice(targetIdx, 1);
+            }
+            state.interceptors.splice(i, 1);
+          } else {
+            ic.lat += dLat * (stepKm / dKm); ic.lon += dLon * (stepKm / dKm);
+            ic.trail.push({ lat: ic.lat, lon: ic.lon });
+            if (ic.trail.length > 10) ic.trail.shift();
+          }
+        }
+
+        for (let i = state.projectiles.length - 1; i >= 0; i--) {
+          const p = state.projectiles[i];
+          const dLat = p.targetLat - p.lat, dLon = p.targetLon - p.lon;
+          const dKm = Math.max(0.1, distKm(p.lat, p.lon, p.targetLat, p.targetLon));
+          const stepKm = (p.speedKmh / 3600) * dt * (p.silhouette === "oreshnik" ? 48 : 17);
+          if (dKm <= stepKm) {
+            const mult = p.blastMult || 1.0;
+            state.explosions.push({ lat: p.targetLat, lon: p.targetLon, r: 0.15 * mult, alpha: 1 });
+            const reg = nearestRegion(p.targetLat, p.targetLon);
+            state.hitsCount += 1;
+            pushNews(`Попадание ${p.name}${p.name === "Х-555" ? " ★ (усиленная БЧ)" : ""} в районе ${reg.name}.`, "hit");
+            if (state.targetPopoverId === p.id) state.targetPopoverId = null;
+            state.projectiles.splice(i, 1);
+            continue;
+          }
+          if (p.jammed) {
+            p.jamRemainKm = (p.jamRemainKm ?? 5.0) - stepKm;
+            p.spinPhase = (p.spinPhase || 0) + dt * 14;
+            p.heading = p.spinPhase;
+            if (p.jamRemainKm <= 0) {
+              state.explosions.push({ lat: p.lat, lon: p.lon, r: 0.14, alpha: 1 });
+              state.interceptedCount += 1;
+              pushNews(`${p.name} закружилась и упала после воздействия РЭБ.`);
+              if (state.targetPopoverId === p.id) state.targetPopoverId = null;
+              state.projectiles.splice(i, 1);
+              continue;
+            }
+          } else {
+            p.lat += dLat * (stepKm / dKm); p.lon += dLon * (stepKm / dKm);
+            p.heading = Math.atan2(dLat, dLon);
+          }
+          const prog = 1 - Math.max(0, Math.min(1, distKm(p.lat, p.lon, p.targetLat, p.targetLon) / Math.max(1, p.totalDistKm)));
+          if (p.ballistic) {
+            p.altitudeM = Math.max(400, p.apogeeKm * 1000 * Math.pow(Math.sin(prog * Math.PI), 0.72));
+            if (prog < 0.34) { p.pitchRad = 0.9; p.flightPhase = "climb"; }
+            else if (prog <= 0.66) { p.pitchRad = 0; p.flightPhase = "cruise"; }
+            else { p.pitchRad = -0.95; p.flightPhase = "dive"; }
+          }
+          p.trail.push({ lat: p.lat, lon: p.lon });
+          if (p.trail.length > 40) p.trail.shift();
+        }
+
+        for (let i = state.launchEffects.length - 1; i >= 0; i--) {
+          state.launchEffects[i].age += dt;
+          if (state.launchEffects[i].age >= state.launchEffects[i].maxAge) state.launchEffects.splice(i, 1);
+        }
+        for (let i = state.smokeParticles.length - 1; i >= 0; i--) {
+          const sp = state.smokeParticles[i];
+          sp.age += dt; sp.lat += sp.vLat * dt; sp.lon += sp.vLon * dt; sp.r += dt * 12;
+          sp.alpha = Math.max(0, 1 - sp.age / sp.maxAge) * 0.7;
+          if (sp.age >= sp.maxAge) state.smokeParticles.splice(i, 1);
+        }
+        for (let i = state.explosions.length - 1; i >= 0; i--) {
+          state.explosions[i].r += dt * 1.4; state.explosions[i].alpha -= dt * 0.9;
+          if (state.explosions[i].alpha <= 0) state.explosions.splice(i, 1);
+        }
+
+        if (state.allClearFlash) {
+          for (const k of Object.keys(state.allClearFlash)) {
+            state.allClearFlash[k] -= dt;
+            if (state.allClearFlash[k] <= 0) delete state.allClearFlash[k];
+          }
+        }
+        recomputeAlerts();
+        syncPopovers();
+        updateHud();
+      }
+
+      const activePointers = new Map();
+      const panState = { active: false, moved: false, lastX: 0, lastY: 0, pinchDist: 0, lastTap: 0 };
+      if (canvas) {
+        canvas.addEventListener("pointerdown", (e) => {
+          if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
+          activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          if (activePointers.size === 2) {
+            const pts = Array.from(activePointers.values());
+            panState.pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+            panState.active = false; panState.moved = true;
+          } else if (activePointers.size === 1) {
+            panState.active = true; panState.moved = false;
+            panState.lastX = e.clientX; panState.lastY = e.clientY;
+            state.viewVel.lat = 0; state.viewVel.lon = 0;
+            canvas.classList.add("dragging");
+          }
+        });
+        canvas.addEventListener("pointermove", (e) => {
+          if (!activePointers.has(e.pointerId)) return;
+          activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          if (activePointers.size === 2) {
+            const pts = Array.from(activePointers.values());
+            const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+            if (panState.pinchDist > 8) {
+              const midX = (pts[0].x + pts[1].x) * 0.5, midY = (pts[0].y + pts[1].y) * 0.5;
+              const before = worldToGeo(midX, midY);
+              state.view.zoom = Math.max(0.35, Math.min(4.5, state.view.zoom * (dist / panState.pinchDist)));
+              const after = worldToGeo(midX, midY);
+              state.view.centerLon += before.lon - after.lon;
+              state.view.centerLat += before.lat - after.lat;
+            }
+            panState.pinchDist = dist;
+            return;
+          }
+          if (!panState.active) return;
+          const dx = e.clientX - panState.lastX, dy = e.clientY - panState.lastY;
+          if (Math.hypot(dx, dy) > 6) panState.moved = true;
+          const scale = 54 * state.view.zoom;
+          const dLon = -dx / (scale * 1.25), dLat = dy / scale;
+          state.view.centerLon += dLon; state.view.centerLat += dLat;
+          state.viewVel.lon = dLon * 24; state.viewVel.lat = dLat * 24;
+          panState.lastX = e.clientX; panState.lastY = e.clientY;
+        });
+      }
+
+      function onPointerEnd(e) {
+        const had = activePointers.has(e.pointerId);
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) panState.pinchDist = 0;
+        if (activePointers.size === 0) {
+          const wasTap = had && panState.active && !panState.moved;
+          panState.active = false;
+          if (canvas) canvas.classList.remove("dragging");
+          if (wasTap) {
+            const now = performance.now();
+            const isDoubleTap = (now - panState.lastTap) < 320;
+            panState.lastTap = isDoubleTap ? 0 : now;
+            const pos = worldToGeo(e.clientX, e.clientY);
+
+            const activeCarrier = state.units.find((u) => u.id === state.carrierPopoverId);
+            if (isDoubleTap && !state.placementMode && activeCarrier) {
+              activeCarrier.assignedTarget = { lat: pos.lat, lon: pos.lon };
+              activeCarrier.overrideZoneLock = true;
+              activeCarrier.heading = Math.atan2(pos.lat - activeCarrier.lat, pos.lon - activeCarrier.lon);
+              const regName = nearestRegion(pos.lat, pos.lon).name;
+              const dKm = Math.round(distKm(activeCarrier.lat, activeCarrier.lon, pos.lat, pos.lon));
+              pushNews(`Цель борта ${activeCarrier.name} изменена на ${regName} (${dKm} км, обход зоны).`, "warn");
+              showToast(`Цель ${activeCarrier.name} → ${regName} (${dKm} км)`);
+              if (activeCarrier.ammoLeft > 0) {
+                launchFromCarrier(activeCarrier, pos.lat, pos.lon, 1, {
+                  maxRedirects: activeCarrier.catalogId === "s300" ? 1 : 2,
+                  pointAimed: true
+                });
+              }
+              syncPopovers();
+              return;
+            }
+
+            if (isDoubleTap && state.targetPopoverId) {
+              const proj = state.projectiles.find((p) => p.id === state.targetPopoverId);
+              if (proj && (proj.redirectCount || 0) < (proj.maxRedirects || 2)) {
+                proj.targetLat = pos.lat; proj.targetLon = pos.lon;
+                proj.totalDistKm = Math.max(10, distKm(proj.lat, proj.lon, pos.lat, pos.lon));
+                proj.redirectCount = (proj.redirectCount || 0) + 1;
+                showToast(`Цель перенаправлена (${proj.redirectCount}/${proj.maxRedirects})`);
+                syncPopovers(); return;
+              }
+            }
+
+            if (state.placementMode === "relocate-ad" && state.relocateAdId) {
+              const ad = state.adBatteries.find((a) => a.id === state.relocateAdId);
+              if (ad) {
+                ad.moveTarget = { lat: pos.lat, lon: pos.lon, mode: "deploy", speedKmh: getAdMoveSpeedKmh(ad.catalogId) };
+                if (ad.isAircraft) { ad.orbitCenter = { lat: pos.lat, lon: pos.lon }; ad.pursuitTargetId = null; }
+                ad.firingLocked = true;
+                pushNews(ad.isAircraft ? `F-16 передислоцируется в новый круг 75 км.` : `ПВО «${ad.name}» начинает передислокацию.`);
+              }
+              exitPlacement("Маршрут передислокации задан"); syncPopovers(); return;
+            }
+            if (state.placementMode === "ad-preset" && state.selectedAdBatteryId) {
+              const ad = state.adBatteries.find((a) => a.id === state.selectedAdBatteryId);
+              if (ad) { ad.presetTarget = { lat: pos.lat, lon: pos.lon }; ad.aimMode = "preset"; }
+              exitPlacement("Preset-цель зафиксирована"); syncPopovers(); return;
+            }
+            if (state.placementMode === "relocate" && state.relocateUnitId) {
+              const u = state.units.find((x) => x.id === state.relocateUnitId);
+              if (u) u.moveTarget = { lat: pos.lat, lon: pos.lon, mode: "relocate", speedKmh: u.kind === "air" ? 960 : 240 };
+              exitPlacement("Курс передислокации задан"); return;
+            }
+            if (state.placementMode === "carrier") { spawnCarrier(pos.lat, pos.lon); return; }
+            if (state.placementMode === "ad") { spawnAd(pos.lat, pos.lon); return; }
+            if (state.placementMode === "reb") { spawnReb(pos.lat, pos.lon); return; }
+            if (state.placementMode === "uav") { spawnUavFormation(pos.lat, pos.lon, KYIV_TARGET.lat, KYIV_TARGET.lon); return; }
+
+            const hitUnit = state.units.find((u) => Math.hypot(geoToWorld(u.lon, u.lat).x - e.clientX, geoToWorld(u.lon, u.lat).y - e.clientY) <= 24);
+            if (hitUnit) { state.carrierPopoverId = hitUnit.id; state.selectedAdBatteryId = null; state.targetPopoverId = null; syncPopovers(); return; }
+            const hitAd = state.adBatteries.find((a) => Math.hypot(geoToWorld(a.lon, a.lat).x - e.clientX, geoToWorld(a.lon, a.lat).y - e.clientY) <= 22);
+            if (hitAd) { state.selectedAdBatteryId = hitAd.id; state.carrierPopoverId = null; state.targetPopoverId = null; syncPopovers(); return; }
+            const hitProj = state.projectiles.find((p) => Math.hypot(geoToWorld(p.lon, p.lat).x - e.clientX, geoToWorld(p.lon, p.lat).y - e.clientY) <= 18);
+            if (hitProj) {
+              const selF16 = state.adBatteries.find((a) => a.id === state.selectedAdBatteryId && a.isAircraft);
+              if (selF16) { selF16.pursuitTargetId = hitProj.id; selF16.orbitCenter = { lat: hitProj.lat, lon: hitProj.lon }; }
+              state.targetPopoverId = hitProj.id; state.carrierPopoverId = null; state.selectedAdBatteryId = null; syncPopovers(); return;
+            }
+
+            const selF16ForPoint = state.adBatteries.find((a) => a.id === state.selectedAdBatteryId && a.isAircraft);
+            if (selF16ForPoint && !state.placementMode) {
+              let nearProj = null, bestD = 95;
+              for (const p of state.projectiles) {
+                const d = distKm(pos.lat, pos.lon, p.lat, p.lon);
+                if (d < bestD) { bestD = d; nearProj = p; }
+              }
+              if (nearProj) {
+                selF16ForPoint.pursuitTargetId = nearProj.id;
+                selF16ForPoint.orbitCenter = { lat: nearProj.lat, lon: nearProj.lon };
+                showToast(`F-16 наведён на погоню за ${nearProj.name}`);
+              } else {
+                selF16ForPoint.pursuitTargetId = null;
+                selF16ForPoint.orbitCenter = { lat: pos.lat, lon: pos.lon };
+                selF16ForPoint.moveTarget = { lat: pos.lat, lon: pos.lon, mode: "deploy", speedKmh: getAdMoveSpeedKmh(selF16ForPoint.catalogId) };
+                showToast(`F-16 летит к точке орбиты 75 км`);
+              }
+              syncPopovers(); return;
+            }
+
+            if (isDoubleTap) { autoFitView(); }
+          }
+        }
+      }
+      if (canvas) {
+        canvas.addEventListener("pointerup", onPointerEnd);
+        canvas.addEventListener("pointercancel", () => {
+          activePointers.clear(); panState.active = false; panState.pinchDist = 0; panState.lastTap = 0;
+          canvas.classList.remove("dragging");
+        });
+        canvas.addEventListener("wheel", (e) => {
+          e.preventDefault();
+          const before = worldToGeo(e.clientX, e.clientY);
+          state.view.zoom = Math.max(0.35, Math.min(4.5, state.view.zoom * (e.deltaY < 0 ? 1.14 : 0.88)));
+          const after = worldToGeo(e.clientX, e.clientY);
+          state.view.centerLon += before.lon - after.lon;
+          state.view.centerLat += before.lat - after.lat;
+        }, { passive: false });
+      }
+
+      if ($("btn-menu")) $("btn-menu").addEventListener("click", () => { panState.lastTap = 0; $("drawer").classList.toggle("open"); });
+      if ($("btn-antibug")) $("btn-antibug").addEventListener("click", () => { panState.lastTap = 0; $("antibug-panel").classList.toggle("open"); runAntiBugCheck(); });
+      if ($("btn-antibug-close")) $("btn-antibug-close").addEventListener("click", () => $("antibug-panel").classList.remove("open"));
+      if ($("btn-run-check")) $("btn-run-check").addEventListener("click", runAntiBugCheck);
+      if ($("btn-reset-view")) $("btn-reset-view").addEventListener("click", () => { autoFitView(); showToast("Вид отцентрирован"); });
+
+      for (const tab of ["carriers", "targets", "ad", "ops", "news"]) {
+        const el = $("tab-" + tab);
+        if (!el) continue;
+        el.addEventListener("click", () => {
+          state.activeTab = tab;
+          for (const t of ["carriers", "targets", "ad", "ops", "news"]) {
+            const tb = $("tab-" + t);
+            if (tb) tb.classList.toggle("active", t === tab);
+          }
+          renderDrawer();
+        });
+      }
+
+      function resizeCanvas() {
+        if (!canvas || !ctx) return;
+        const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null;
+        const rawW = (rect && rect.width > 0) ? rect.width : (window.innerWidth || document.documentElement.clientWidth || 1280);
+        const rawH = (rect && rect.height > 0) ? rect.height : (window.innerHeight || document.documentElement.clientHeight || 720);
+        viewW = Math.max(Math.round(rawW), 320);
+        viewH = Math.max(Math.round(rawH), 240);
+        dprScale = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+        canvas.width = Math.max(320, Math.floor(viewW * dprScale));
+        canvas.height = Math.max(240, Math.floor(viewH * dprScale));
+        ctx.setTransform(dprScale, 0, 0, dprScale, 0, 0);
+      }
+      window.addEventListener("resize", resizeCanvas);
+      if (canvas && typeof ResizeObserver !== "undefined") {
+        try { new ResizeObserver(resizeCanvas).observe(canvas); } catch (e) {}
+      }
+
+      const TIME_PRESETS = [
+        { sec: 0, label: "00:00 (полночь)" },
+        { sec: 1 * 3600, label: "01:00 (1 час ночи)" },
+        { sec: 13 * 3600, label: "13:00 (1 час дня)" }
+      ];
+      let timePresetIdx = 0;
+      if ($("btn-time-toggle")) {
+        $("btn-time-toggle").addEventListener("click", () => {
+          state.timePaused = !state.timePaused;
+          $("btn-time-toggle").textContent = state.timePaused ? "Пуск" : "Пауза";
+          $("btn-time-toggle").classList.toggle("active", state.timePaused);
+        });
+      }
+      if ($("btn-time-speed")) {
+        const speeds = [1, 60, 300, 900];
+        $("btn-time-speed").addEventListener("click", () => {
+          const cur = speeds.indexOf(state.timeSpeed);
+          const next = speeds[(cur + 1) % speeds.length];
+          state.timeSpeed = next;
+          $("btn-time-speed").textContent = `×${next}`;
+          showToast(`Скорость времени: ×${next}`);
+        });
+      }
+      if ($("btn-time-jump")) {
+        $("btn-time-jump").addEventListener("click", () => {
+          timePresetIdx = (timePresetIdx + 1) % TIME_PRESETS.length;
+          const p = TIME_PRESETS[timePresetIdx];
+          state.dayTimeSec = p.sec;
+          $("btn-time-jump").textContent = p.label.slice(0, 5);
+          showToast(`Время: ${p.label}`);
+          updateHud();
+        });
+      }
+
+      function bootSimulator() {
+        resizeCanvas();
+        autoFitView();
+        renderDrawer();
+        runAntiBugCheck();
+        updateHud();
+        renderFrame();
+
+        let lastTs = performance.now(), fpsAccum = 0, fpsFrames = 0;
+        function loop(ts) {
+          const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+          lastTs = ts;
+          fpsAccum += dt; fpsFrames++;
+          if (fpsAccum >= 0.6) { currentFps = fpsFrames / fpsAccum; fpsAccum = 0; fpsFrames = 0; }
+          try { updateSimulation(dt); } catch (err) { lastErrorsCount++; lastErrorMessage = err && err.message ? err.message : String(err); }
+          try {
+            renderFrame();
+          } catch (err) {
+            lastErrorsCount++;
+            consecutiveRenderErrors++;
+            lastErrorMessage = err && err.message ? err.message : String(err);
+            if (ctx) {
+              try {
+                ctx.setTransform(dprScale, 0, 0, dprScale, 0, 0);
+                ctx.globalAlpha = 1;
+                ctx.globalCompositeOperation = "source-over";
+                ctx.setLineDash([]);
+                ctx.fillStyle = "#060912";
+                ctx.fillRect(0, 0, viewW, viewH);
+              } catch (_) {}
+            }
+            if (consecutiveRenderErrors >= 3) {
+              autoFitView();
+              resizeCanvas();
+              consecutiveRenderErrors = 0;
+            }
+          }
+          requestAnimationFrame(loop);
+        }
+        requestAnimationFrame(loop);
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", bootSimulator, { once: true });
+      } else {
+        bootSimulator();
+      }
+    })();
+  </script>
+</body>
+</html>
